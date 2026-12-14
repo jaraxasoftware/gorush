@@ -40,3 +40,6 @@ config.yml
 dist/
 .idea
 .claude
+
+certificates/
+.vscode
