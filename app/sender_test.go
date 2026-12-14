@@ -65,5 +65,7 @@ func TestSendNotification_UnsupportedPlatform(t *testing.T) {
 	// This test mainly documents the expected behavior.
 	assert.Equal(t, 1, core.PlatFormIos)
 	assert.Equal(t, 2, core.PlatFormAndroid)
-	assert.Equal(t, 3, core.PlatFormHuawei)
+	// Fork numbering: Web Push takes 3, Huawei moves to 4 (3 upstream).
+	assert.Equal(t, 3, core.PlatFormWeb)
+	assert.Equal(t, 4, core.PlatFormHuawei)
 }

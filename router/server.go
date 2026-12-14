@@ -128,6 +128,8 @@ func appStatusHandler(q *queue.Queue) gin.HandlerFunc {
 		result.Ios.PushError = status.StatStorage.GetIosError()
 		result.Android.PushSuccess = status.StatStorage.GetAndroidSuccess()
 		result.Android.PushError = status.StatStorage.GetAndroidError()
+		result.Web.PushSuccess = status.StatStorage.GetWebSuccess()
+		result.Web.PushError = status.StatStorage.GetWebError()
 		result.Huawei.PushSuccess = status.StatStorage.GetHuaweiSuccess()
 		result.Huawei.PushError = status.StatStorage.GetHuaweiError()
 
@@ -257,7 +259,7 @@ func markFailedNotification(
 ) []logx.LogPushEntry {
 	logx.LogError.Error(reason)
 	logs := make([]logx.LogPushEntry, 0)
-	for _, token := range notification.Tokens {
+	for _, token := range notification.Targets() {
 		logs = append(logs, logx.GetLogPushEntry(&logx.InputLog{
 			ID:        notification.ID,
 			Status:    core.FailedPush,
@@ -280,6 +282,8 @@ func isPlatformEnabled(cfg *config.ConfYaml, platform int) bool {
 		return cfg.Ios.Enabled
 	case core.PlatFormAndroid:
 		return cfg.Android.Enabled
+	case core.PlatFormWeb:
+		return cfg.Web.Enabled
 	case core.PlatFormHuawei:
 		return cfg.Huawei.Enabled
 	default:
@@ -302,8 +306,10 @@ func filterEnabledNotifications(
 
 // countNotificationTargets counts the total number of targets (tokens + topics) in a notification.
 func countNotificationTargets(notification *notify.PushNotification) int {
-	count := len(notification.Tokens)
-	if notification.Topic != "" {
+	count := len(notification.Tokens) + len(notification.Subscriptions)
+	// Only Android topics are a delivery target: on iOS (and Web) the topic
+	// field is the APNs topic / bundle id, not an extra recipient.
+	if notification.Topic != "" && notification.Platform == core.PlatFormAndroid {
 		count++
 	}
 	return count

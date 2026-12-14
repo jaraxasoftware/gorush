@@ -62,6 +62,13 @@ type ResponsePush struct {
 	Logs []logx.LogPushEntry `json:"logs"`
 }
 
+// Subscription is the Web Push subscription object.
+type Subscription struct {
+	Endpoint string `json:"endpoint" binding:"required"`
+	Key      string `json:"key"      binding:"required"`
+	Auth     string `json:"auth"     binding:"required"`
+}
+
 // PushNotification is single notification request
 type PushNotification struct {
 	// Common
@@ -87,6 +94,10 @@ type PushNotification struct {
 	APNS         *messaging.APNSConfig    `json:"apns,omitempty"`
 	FCMOptions   *messaging.FCMOptions    `json:"fcm_options,omitempty"`
 	Condition    string                   `json:"condition,omitempty"`
+
+	// Web
+	Subscriptions []Subscription `json:"subscriptions,omitempty"`
+	TimeToLive    *uint          `json:"time_to_live,omitempty"`
 
 	// Huawei
 	AppID              string                     `json:"app_id,omitempty"`
@@ -142,6 +153,19 @@ func (p *PushNotification) Payload() []byte {
 	return nil
 }
 
+// Targets returns the identifiers this notification is addressed to: the
+// subscription endpoints for Web Push, the device tokens otherwise.
+func (p *PushNotification) Targets() []string {
+	if p.Platform != core.PlatFormWeb {
+		return p.Tokens
+	}
+	targets := make([]string, 0, len(p.Subscriptions))
+	for i := range p.Subscriptions {
+		targets = append(targets, p.Subscriptions[i].Endpoint)
+	}
+	return targets
+}
+
 // IsTopic check if message format is topic for FCM
 // ref: https://firebase.google.com/docs/cloud-messaging/send-message#topic-http-post-request
 func (p *PushNotification) IsTopic() bool {
@@ -158,6 +182,19 @@ func CheckMessage(req *PushNotification) error {
 
 	if req.To != "" {
 		req.Tokens = append(req.Tokens, req.To)
+	}
+
+	// Web Push targets are subscriptions, not tokens.
+	if req.Platform == core.PlatFormWeb {
+		if len(req.Subscriptions) == 0 {
+			return errors.New("please provide at least one web push subscription")
+		}
+		if len(req.Subscriptions) > 500 {
+			msg = "subscriptions must not contain more than 500 elements"
+			logx.LogAccess.Debug(msg)
+			return errors.New(msg)
+		}
+		return nil
 	}
 
 	// if the message is a topic, the tokens field is not required
@@ -242,16 +279,30 @@ func checkHuaweiConf(cfg *config.ConfYaml) error {
 	return nil
 }
 
+// checkWebConf validates Web Push (VAPID) configuration.
+func checkWebConf(cfg *config.ConfYaml) error {
+	if !cfg.Web.Enabled {
+		return nil
+	}
+	if cfg.Web.VAPIDPrivateKey == "" || cfg.Web.VAPIDPublicKey == "" {
+		return errors.New("missing web VAPID data")
+	}
+	return nil
+}
+
 // CheckPushConf provide check your yml config.
 func CheckPushConf(cfg *config.ConfYaml) error {
-	if !cfg.Ios.Enabled && !cfg.Android.Enabled && !cfg.Huawei.Enabled {
-		return errors.New("please enable iOS, Android or Huawei config in yml config")
+	if !cfg.Ios.Enabled && !cfg.Android.Enabled && !cfg.Huawei.Enabled && !cfg.Web.Enabled {
+		return errors.New("please enable iOS, Android, Web or Huawei config in yml config")
 	}
 
 	if err := checkIOSConf(cfg); err != nil {
 		return err
 	}
 	if err := checkAndroidConf(cfg); err != nil {
+		return err
+	}
+	if err := checkWebConf(cfg); err != nil {
 		return err
 	}
 	return checkHuaweiConf(cfg)
@@ -275,6 +326,8 @@ func SendNotification(
 		resp, err = PushToIOS(ctx, v, cfg)
 	case core.PlatFormAndroid:
 		resp, err = PushToAndroid(ctx, v, cfg)
+	case core.PlatFormWeb:
+		resp, err = PushToWeb(ctx, v, cfg)
 	case core.PlatFormHuawei:
 		resp, err = PushToHuawei(ctx, v, cfg)
 	}
@@ -316,9 +369,10 @@ func makeErrorLogs(
 		return []logx.LogPushEntry{}
 	}
 
-	logs := make([]logx.LogPushEntry, 0, len(notification.Tokens))
+	targets := notification.Targets()
+	logs := make([]logx.LogPushEntry, 0, len(targets))
 
-	for _, token := range notification.Tokens {
+	for _, token := range targets {
 		log := logPush(cfg, core.FailedPush, token, notification, err)
 
 		logs = append(logs, log)

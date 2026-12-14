@@ -1523,3 +1523,41 @@ A: Platform codes: `1` = iOS (APNS), `2` = Android (FCM), `3` = Huawei (HMS)
 Copyright 2026 Bo-Yi Wu [@appleboy](https://github.com/appleboy).
 
 Licensed under the MIT License.
+
+## Web Push (jaraxasoftware fork)
+
+This fork adds Web Push (VAPID) on top of upstream gorush. Everything else follows upstream.
+
+Platform numbers differ from upstream: `1` = iOS, `2` = Android, `3` = **Web**, `4` = Huawei (upstream uses `3` for Huawei).
+
+Configuration:
+
+```yaml
+web:
+  enabled: true
+  vapid_public_key: "..." # base64url
+  vapid_private_key: "..." # base64url, redacted in /api/config
+  subscriber: "push@example.org" # VAPID contact: email or https URL (optional)
+  max_retry: 0
+```
+
+Request: `subscriptions` replaces `tokens`, and the payload is taken from `data`.
+
+```json
+{
+  "notifications": [
+    {
+      "platform": 3,
+      "time_to_live": 3600,
+      "subscriptions": [
+        { "endpoint": "https://push.example/abc", "key": "<p256dh>", "auth": "<auth>" }
+      ],
+      "data": { "title": "You got message", "message": "Hello World Web!" }
+    }
+  ]
+}
+```
+
+A subscription rejected by the push service is reported in `logs` with the HTTP status code as `error` (for example `"410"` for an expired subscription).
+
+Syncing with upstream: the fork-specific code lives in `web/`, `notify/notification_web.go` and the `*_web_test.go` files; the rest are small hooks next to the Huawei ones.

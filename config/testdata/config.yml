@@ -55,6 +55,13 @@ android:
   credential: "CREDENTIAL_JSON_DATA"
   max_retry: 0 # resend fail notification, default value zero is disabled
 
+web:
+  enabled: false
+  vapid_public_key: "" # VAPID public key (base64url)
+  vapid_private_key: "" # VAPID private key (base64url)
+  subscriber: "" # VAPID contact: an email address or an https URL
+  max_retry: 0 # resend fail notification, default value zero is disabled
+
 huawei:
   enabled: false
   appsecret: "YOUR_APP_SECRET"

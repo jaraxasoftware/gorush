@@ -22,6 +22,7 @@ type ConfYaml struct {
 	Android SectionAndroid `yaml:"android"`
 	Huawei  SectionHuawei  `yaml:"huawei"`
 	Ios     SectionIos     `yaml:"ios"`
+	Web     SectionWeb     `yaml:"web"`
 	Queue   SectionQueue   `yaml:"queue"`
 	Log     SectionLog     `yaml:"log"`
 	Stat    SectionStat    `yaml:"stat"`
@@ -93,6 +94,16 @@ type SectionHuawei struct {
 	AppSecret string `yaml:"appsecret"`
 	AppID     string `yaml:"appid"`
 	MaxRetry  int    `yaml:"max_retry"`
+}
+
+// SectionWeb is sub section of config for Web Push (VAPID).
+type SectionWeb struct {
+	Enabled         bool   `yaml:"enabled"`
+	VAPIDPublicKey  string `yaml:"vapid_public_key"`
+	VAPIDPrivateKey string `yaml:"vapid_private_key"`
+	// Subscriber is the VAPID contact (an email address or an https URL).
+	Subscriber string `yaml:"subscriber"`
+	MaxRetry   int    `yaml:"max_retry"`
 }
 
 // SectionIos is sub section of config.
@@ -266,6 +277,13 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("ios.max_retry", 0)
 	v.SetDefault("ios.key_id", "")
 	v.SetDefault("ios.team_id", "")
+
+	// Web Push
+	v.SetDefault("web.enabled", false)
+	v.SetDefault("web.vapid_public_key", "")
+	v.SetDefault("web.vapid_private_key", "")
+	v.SetDefault("web.subscriber", "")
+	v.SetDefault("web.max_retry", 0)
 
 	// gRPC
 	v.SetDefault("grpc.enabled", false)
@@ -498,6 +516,9 @@ func (c *ConfYaml) SanitizedCopy() *ConfYaml {
 	sanitized.Ios.Password = redact(c.Ios.Password)
 	sanitized.Ios.KeyID = redact(c.Ios.KeyID)
 	sanitized.Ios.TeamID = redact(c.Ios.TeamID)
+
+	// Web Push
+	sanitized.Web.VAPIDPrivateKey = redact(c.Web.VAPIDPrivateKey)
 
 	// Queue Redis
 	sanitized.Queue.Redis.Username = redact(c.Queue.Redis.Username)

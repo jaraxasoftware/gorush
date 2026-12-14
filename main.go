@@ -126,6 +126,12 @@ func main() {
 		}
 	}
 
+	if cfg.Web.Enabled {
+		if _, err = notify.InitWebClient(cfg); err != nil {
+			logx.LogError.Fatal(err)
+		}
+	}
+
 	if cfg.Huawei.Enabled {
 		if _, err = notify.InitHMSClient(cfg, cfg.Huawei.AppSecret, cfg.Huawei.AppID); err != nil {
 			logx.LogError.Fatal(err)

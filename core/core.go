@@ -12,7 +12,10 @@ const (
 	PlatFormIos = iota + 1
 	// PlatFormAndroid constant is 2 for Android
 	PlatFormAndroid
-	// PlatFormHuawei constant is 3 for Huawei
+	// PlatFormWeb constant is 3 for Web Push (fork-specific, keeps the
+	// numbering our API clients already use)
+	PlatFormWeb
+	// PlatFormHuawei constant is 4 for Huawei (3 upstream)
 	PlatFormHuawei
 )
 
@@ -32,6 +35,7 @@ const (
 	// Typed equivalents of platform values.
 	PlatformIOS     Platform = Platform(PlatFormIos)
 	PlatformAndroid Platform = Platform(PlatFormAndroid)
+	PlatformWeb     Platform = Platform(PlatFormWeb)
 	PlatformHuawei  Platform = Platform(PlatFormHuawei)
 )
 
@@ -42,6 +46,8 @@ func (p Platform) String() string {
 		return "ios"
 	case PlatformAndroid:
 		return "android"
+	case PlatformWeb:
+		return "web"
 	case PlatformHuawei:
 		return "huawei"
 	default:
@@ -51,7 +57,7 @@ func (p Platform) String() string {
 
 // IsValid reports whether the platform value is supported.
 func (p Platform) IsValid() bool {
-	return p == PlatformIOS || p == PlatformAndroid || p == PlatformHuawei
+	return p == PlatformIOS || p == PlatformAndroid || p == PlatformWeb || p == PlatformHuawei
 }
 
 // ParsePlatform parses a string (case-insensitive) into a Platform.
@@ -61,6 +67,8 @@ func ParsePlatform(s string) (Platform, error) {
 		return PlatformIOS, nil
 	case "android":
 		return PlatformAndroid, nil
+	case "web":
+		return PlatformWeb, nil
 	case "huawei":
 		return PlatformHuawei, nil
 	default:
@@ -110,6 +118,9 @@ func (p *Platform) UnmarshalJSON(data []byte) error {
 			return nil
 		case PlatFormAndroid:
 			*p = PlatformAndroid
+			return nil
+		case PlatFormWeb:
+			*p = PlatformWeb
 			return nil
 		case PlatFormHuawei:
 			*p = PlatformHuawei

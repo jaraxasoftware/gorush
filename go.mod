@@ -6,6 +6,7 @@ replace github.com/msalihkarakasli/go-hms-push => github.com/spawn2kill/go-hms-p
 
 require (
 	firebase.google.com/go/v4 v4.23.0
+	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/apex/gateway v1.1.2
 	github.com/appleboy/gin-status-api v1.3.4
 	github.com/appleboy/go-fcm v1.2.12
@@ -87,6 +88,7 @@ require (
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
 	github.com/golang-jwt/jwt/v4 v4.5.2 // indirect
+	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
