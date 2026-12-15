@@ -13,7 +13,7 @@ spec:
         stepTemplate:
           env: 
           - name: ENVIRONMENT
-            value: dkv-prod         
+            value: pet3-prod         
           image: uses:jaraxasoftware/jaraxa-pipeline-catalog/tasks/go/release.yaml@versionStream
           name: ""
           resources:
