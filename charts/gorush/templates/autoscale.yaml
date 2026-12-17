@@ -1,5 +1,6 @@
 {{ if and (.Values.keda.enabled) (.Capabilities.APIVersions.Has "keda.sh/v1alpha1") }}
 {{- range $name, $val := .Values.brand }}
+{{- if ne (toString $val.enabled) "false" }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -34,6 +35,7 @@ spec:
     type: cron
 {{- with $.Values.keda.extraTriggers }}
   {{- . | nindent 2 }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{ end }}
