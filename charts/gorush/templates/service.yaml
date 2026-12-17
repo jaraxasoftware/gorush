@@ -1,6 +1,7 @@
 {{- if .Values.knativeDeploy }}
 {{- else }}
 {{- range $name, $val := .Values.brand }}
+{{- if ne (toString $val.enabled) "false" }}
 ---
 apiVersion: v1
 kind: Service
@@ -21,5 +22,6 @@ spec:
     name: http
   selector:
     name: "{{ $.Chart.Name }}-{{ $name }}"
+{{- end }}
 {{- end }}
 {{- end }}

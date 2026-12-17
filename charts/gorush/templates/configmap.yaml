@@ -2,6 +2,7 @@
 {{- if .Values.knativeDeploy }}
 {{- else }}
 {{- range $name, $val := .Values.brand }}
+{{- if ne (toString $val.enabled) "false" }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -141,5 +142,6 @@ data:
           badgerdb:
             path: "badger.db"
         Events:  <none>
+{{- end }}
 {{- end }}
 {{- end }}
