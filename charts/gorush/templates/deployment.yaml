@@ -1,6 +1,7 @@
 {{- if .Values.knativeDeploy }}
 {{- else }}
 {{- range $name, $val := .Values.brand }}
+{{- if ne (toString $val.enabled) "false" }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -31,6 +32,7 @@ spec:
 {{ toYaml $.Values.podAnnotations | indent 8 }}
 {{- end }}
     spec:
+      automountServiceAccountToken: {{ $.Values.serviceAccount.tokenAutomount }}    
     {{- with $.Values.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
@@ -107,5 +109,6 @@ spec:
           secretName: {{ $.Values.certs.name }}-{{ $val.android.key_file }}
 {{- end }}
       terminationGracePeriodSeconds: {{ $.Values.terminationGracePeriodSeconds }}
+{{- end }}
 {{- end }}
 {{- end }}

@@ -74,6 +74,8 @@ securityContext: {}
 certs:
   name: gorush-certs
 
+# One gorush is deployed for each brand. Set "enabled: false" in a brand to keep its configuration
+# without deploying it.
 brand:
   default:
     tag: 1.16.0
@@ -111,13 +113,17 @@ ingress:
   pathType: ImplementationSpecific
 
 serviceAccount:
+  # Keep it enabled: the deployments already in the clusters refer to this account, and Kubernetes keeps
+  # that reference (the old serviceAccount field) when the chart stops setting serviceAccountName
   enabled: true
-  name: ""
+  # Specifies whether a service account should be created
+  create: true
+  # Annotations to add to the service account
   annotations: {}
-#    iam.gke.io/gcp-service-account: my-sa-in-gke
-  # Add labels to the SA
-  labels: {}
-#    my-custom-label: value
+  tokenAutomount: false  
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: "" 
 
 # values we use from the `jx-requirements.yml` file if we are using helmfile and helm 3
 jxRequirements:
