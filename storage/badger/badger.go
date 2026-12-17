@@ -6,14 +6,14 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/jaraxasoftware/gorush/core"
+	"github.com/appleboy/gorush/core"
 
 	"github.com/dgraph-io/badger/v4"
 )
 
 var _ core.Storage = (*Storage)(nil)
 
-// New func implements the storage interface for gorush (https://github.com/jaraxasoftware/gorush)
+// New func implements the storage interface for gorush (https://github.com/appleboy/gorush)
 func New(dbPath string) *Storage {
 	return &Storage{
 		dbPath: dbPath,

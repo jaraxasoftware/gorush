@@ -3,10 +3,14 @@ package memory
 import (
 	"sync"
 
+	"github.com/appleboy/gorush/core"
+
 	"go.uber.org/atomic"
 )
 
-// New func implements the storage interface for gorush (https://github.com/jaraxasoftware/gorush)
+var _ core.Storage = (*Storage)(nil)
+
+// New func implements the storage interface for gorush (https://github.com/appleboy/gorush)
 func New() *Storage {
 	return &Storage{}
 }

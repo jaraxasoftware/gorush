@@ -42,11 +42,24 @@ api:
   sys_stat_uri: "/sys/stats"
   metric_uri: "/metrics"
   health_uri: "/healthz"
+  auth:
+    # Optional bearer tokens. When at least one non-empty token is set, every
+    # HTTP endpoint except health, /version and / requires
+    # "Authorization: Bearer <token>", and gRPC Send requires the same value in
+    # the "authorization" metadata. Env: GORUSH_API_AUTH_TOKENS="token1 token2"
+    tokens: []
 
 android:
   enabled: true
   key_path: "key.json"
   credential: "CREDENTIAL_JSON_DATA"
+  max_retry: 0 # resend fail notification, default value zero is disabled
+
+web:
+  enabled: false
+  vapid_public_key: "" # VAPID public key (base64url)
+  vapid_private_key: "" # VAPID private key (base64url)
+  subscriber: "" # VAPID contact: an email address or an https URL
   max_retry: 0 # resend fail notification, default value zero is disabled
 
 huawei:
@@ -70,6 +83,10 @@ queue:
     group: gorush
     consumer: gorush
     stream_name: gorush
+    username: ""
+    password: ""
+    with_tls: false
+    db: 0
 
 ios:
   enabled: false
@@ -97,6 +114,7 @@ stat:
   redis:
     cluster: false
     addr: "localhost:6379" # if cluster is true, you may set this to "localhost:6379,localhost:6380,localhost:6381"
+    username: ""
     password: ""
     db: 0
   boltdb:

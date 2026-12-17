@@ -91,6 +91,9 @@ data:
           {{- if $val.vapid }}
           vapid_public_key: {{ quote $val.vapid.publicKey }}
           vapid_private_key: {{ quote $val.vapid.privateKey }}
+          {{- if $val.vapid.subscriber }}
+          subscriber: {{ quote $val.vapid.subscriber }}
+          {{- end }}
           {{- else }}
           apikey: {{ quote $val.web.api_key }}
           {{- end }}

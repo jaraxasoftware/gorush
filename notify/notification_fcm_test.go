@@ -1,15 +1,16 @@
 package notify
 
 import (
-	"context"
 	"os"
+	"reflect"
 	"testing"
 
 	"firebase.google.com/go/v4/messaging"
-	"github.com/jaraxasoftware/gorush/config"
-	"github.com/jaraxasoftware/gorush/core"
+	"github.com/appleboy/gorush/config"
+	"github.com/appleboy/gorush/core"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestMissingAndroidCredential(t *testing.T) {
@@ -20,7 +21,7 @@ func TestMissingAndroidCredential(t *testing.T) {
 
 	err := CheckPushConf(cfg)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Equal(t, "missing fcm credential data", err.Error())
 }
 
@@ -28,10 +29,10 @@ func TestMissingKeyForInitFCMClient(t *testing.T) {
 	cfg, _ := config.LoadConf()
 	cfg.Android.Credential = ""
 	cfg.Android.KeyPath = ""
-	client, err := InitFCMClient(context.Background(), cfg)
+	client, err := InitFCMClient(t.Context(), cfg)
 
 	assert.Nil(t, client)
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Equal(t, "missing fcm credential data", err.Error())
 }
 
@@ -48,49 +49,45 @@ func TestPushToAndroidWrongToken(t *testing.T) {
 	}
 
 	// Android Success count: 0, Failure count: 2
-	resp, err := PushToAndroid(context.Background(), req, cfg)
-	assert.Nil(t, err)
+	resp, err := PushToAndroid(t.Context(), req, cfg)
+	require.NoError(t, err)
 	assert.Len(t, resp.Logs, 2)
 }
 
-func TestPushToAndroidRightTokenForJSONLog(t *testing.T) {
+// assertPushToAndroidTestToken pushes to FCM_TEST_TOKEN using the given log
+// format. The test token is a well-formed but unregistered FCM token (the
+// router tests rely on this too), so FCM accepts the request and reports one
+// per-token failure, which must be returned as a single failed-push log.
+func assertPushToAndroidTestToken(t *testing.T, logFormat string) {
+	t.Helper()
+
 	cfg, _ := config.LoadConf()
 
 	cfg.Android.Enabled = true
 	cfg.Android.Credential = os.Getenv("FCM_CREDENTIAL")
-	// log for json
-	cfg.Log.Format = "json"
-
-	androidToken := os.Getenv("FCM_TEST_TOKEN")
+	cfg.Log.Format = logFormat
 
 	req := &PushNotification{
-		Tokens:   []string{androidToken},
+		Tokens:   []string{os.Getenv("FCM_TEST_TOKEN")},
 		Platform: core.PlatFormAndroid,
 		Message:  "Welcome",
 	}
 
-	resp, err := PushToAndroid(context.Background(), req, cfg)
-	assert.Nil(t, err)
-	assert.Len(t, resp.Logs, 0)
+	resp, err := PushToAndroid(t.Context(), req, cfg)
+	require.NoError(t, err)
+	require.Len(t, resp.Logs, 1)
+	assert.Equal(t, core.FailedPush, resp.Logs[0].Type)
+	assert.Equal(t, "android", resp.Logs[0].Platform)
+	assert.Equal(t, "Welcome", resp.Logs[0].Message)
+	assert.NotEmpty(t, resp.Logs[0].Error)
+}
+
+func TestPushToAndroidRightTokenForJSONLog(t *testing.T) {
+	assertPushToAndroidTestToken(t, "json")
 }
 
 func TestPushToAndroidRightTokenForStringLog(t *testing.T) {
-	cfg, _ := config.LoadConf()
-
-	cfg.Android.Enabled = true
-	cfg.Android.Credential = os.Getenv("FCM_CREDENTIAL")
-
-	androidToken := os.Getenv("FCM_TEST_TOKEN")
-
-	req := &PushNotification{
-		Tokens:   []string{androidToken},
-		Platform: core.PlatFormAndroid,
-		Message:  "Welcome",
-	}
-
-	resp, err := PushToAndroid(context.Background(), req, cfg)
-	assert.Nil(t, err)
-	assert.Len(t, resp.Logs, 0)
+	assertPushToAndroidTestToken(t, "string")
 }
 
 func TestFCMMessage(t *testing.T) {
@@ -103,7 +100,7 @@ func TestFCMMessage(t *testing.T) {
 	}
 
 	err = CheckMessage(req)
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	// ignore check token length if send topic message
 	req = &PushNotification{
@@ -113,7 +110,7 @@ func TestFCMMessage(t *testing.T) {
 	}
 
 	err = CheckMessage(req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// "condition": "'dogs' in topics || 'cats' in topics",
 	req = &PushNotification{
@@ -123,7 +120,7 @@ func TestFCMMessage(t *testing.T) {
 	}
 
 	err = CheckMessage(req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// the message may specify at most 1000 registration IDs
 	req = &PushNotification{
@@ -133,7 +130,7 @@ func TestFCMMessage(t *testing.T) {
 	}
 
 	err = CheckMessage(req)
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	// Pass
 	req = &PushNotification{
@@ -143,23 +140,23 @@ func TestFCMMessage(t *testing.T) {
 	}
 
 	err = CheckMessage(req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 }
 
 func TestAndroidNotificationStructure(t *testing.T) {
 	test := "test"
 	req := &PushNotification{
-		Tokens:           []string{"a", "b"},
-		Message:          "Welcome",
-		To:               test,
-		Priority:         HIGH,
-		ContentAvailable: true,
-		Title:            test,
-		Sound:            test,
+		Tokens:         []string{"a", "b"},
+		Message:        "Welcome",
+		To:             test,
+		Priority:       HIGH,
+		MutableContent: true,
+		Title:          test,
+		Sound:          test,
 		Data: D{
 			"a": "1",
 			"b": 2,
-			"json": map[string]interface{}{
+			"json": map[string]any{
 				"c": "3",
 				"d": 4,
 			},
@@ -176,7 +173,10 @@ func TestAndroidNotificationStructure(t *testing.T) {
 	assert.Equal(t, "Welcome", messages[0].Notification.Body)
 	assert.Equal(t, "1", messages[0].Data["a"])
 	assert.Equal(t, "2", messages[0].Data["b"])
-	assert.Equal(t, "{\"c\":\"3\",\"d\":4}", messages[0].Data["json"])
+	assert.JSONEq(t, `{"c":"3","d":4}`, messages[0].Data["json"])
+	assert.NotNil(t, messages[0].APNS)
+	assert.Equal(t, req.Sound, messages[0].APNS.Payload.Aps.Sound)
+	assert.Equal(t, req.MutableContent, messages[0].APNS.Payload.Aps.MutableContent)
 
 	// test empty body
 	req = &PushNotification{
@@ -188,5 +188,302 @@ func TestAndroidNotificationStructure(t *testing.T) {
 	}
 	messages = GetAndroidNotification(req)
 
-	assert.Equal(t, "", messages[0].Notification.Body)
+	assert.Empty(t, messages[0].Notification.Body)
+}
+
+func TestAndroidBackgroundNotificationStructure(t *testing.T) {
+	data := map[string]any{
+		"a": "1",
+		"b": 2,
+		"json": map[string]any{
+			"c": "3",
+			"d": 4,
+		},
+	}
+	req := &PushNotification{
+		Tokens:           []string{"a", "b"},
+		Priority:         HIGH,
+		ContentAvailable: true,
+		Data:             data,
+	}
+
+	messages := GetAndroidNotification(req)
+
+	assert.Equal(t, "1", messages[0].Data["a"])
+	assert.Equal(t, "2", messages[0].Data["b"])
+	assert.JSONEq(t, `{"c":"3","d":4}`, messages[0].Data["json"])
+	assert.NotNil(t, messages[0].APNS)
+	assert.Equal(t, req.ContentAvailable, messages[0].APNS.Payload.Aps.ContentAvailable)
+	assert.True(t, reflect.DeepEqual(data, messages[0].APNS.Payload.Aps.CustomData))
+}
+
+// Tests for refactored helper functions
+
+func TestSetupFCMNotification(t *testing.T) {
+	tests := []struct {
+		name        string
+		req         *PushNotification
+		wantTitle   string
+		wantBody    string
+		wantImage   string
+		wantMutable bool
+	}{
+		{
+			name: "title message and image",
+			req: &PushNotification{
+				Tokens:  []string{"token"},
+				Title:   "Test Title",
+				Message: "Test Message",
+				Image:   "https://example.com/image.png",
+			},
+			wantTitle: "Test Title",
+			wantBody:  "Test Message",
+			wantImage: "https://example.com/image.png",
+		},
+		{
+			name: "mutable content",
+			req: &PushNotification{
+				Tokens:         []string{"token"},
+				Title:          "Title",
+				MutableContent: true,
+			},
+			wantTitle:   "Title",
+			wantMutable: true,
+		},
+		{
+			name: "empty notification fields",
+			req: &PushNotification{
+				Tokens: []string{"token"},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			messages := GetAndroidNotification(tt.req)
+			if len(messages) > 0 {
+				msg := messages[0]
+				if tt.wantTitle != "" {
+					assert.Equal(t, tt.wantTitle, msg.Notification.Title)
+				}
+				if tt.wantBody != "" {
+					assert.Equal(t, tt.wantBody, msg.Notification.Body)
+				}
+				if tt.wantImage != "" {
+					assert.Equal(t, tt.wantImage, msg.Notification.ImageURL)
+				}
+				if tt.wantMutable {
+					assert.NotNil(t, msg.APNS)
+					assert.True(t, msg.APNS.Payload.Aps.MutableContent)
+				}
+			}
+		})
+	}
+}
+
+func TestSetupFCMContentAvailable(t *testing.T) {
+	data := D{"key": "value"}
+	req := &PushNotification{
+		Tokens:           []string{"token"},
+		ContentAvailable: true,
+		Data:             data,
+	}
+
+	messages := GetAndroidNotification(req)
+	assert.Len(t, messages, 1)
+	msg := messages[0]
+
+	assert.NotNil(t, msg.APNS)
+	assert.Equal(t, "5", msg.APNS.Headers["apns-priority"])
+	assert.True(t, msg.APNS.Payload.Aps.ContentAvailable)
+	assert.Equal(t, data, D(msg.APNS.Payload.Aps.CustomData))
+}
+
+func TestSetAPNSSound(t *testing.T) {
+	tests := []struct {
+		name      string
+		req       *PushNotification
+		wantSound string
+	}{
+		{
+			name: "sound with no existing APNS",
+			req: &PushNotification{
+				Tokens: []string{"token"},
+				Sound:  "default",
+			},
+			wantSound: "default",
+		},
+		{
+			name: "sound with existing APNS from mutable content",
+			req: &PushNotification{
+				Tokens:         []string{"token"},
+				Title:          "Title",
+				MutableContent: true,
+				Sound:          "custom.aiff",
+			},
+			wantSound: "custom.aiff",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			messages := GetAndroidNotification(tt.req)
+			if len(messages) > 0 {
+				msg := messages[0]
+				assert.NotNil(t, msg.APNS)
+				assert.Equal(t, tt.wantSound, msg.APNS.Payload.Aps.Sound)
+			}
+		})
+	}
+}
+
+func TestSetupFCMSound(t *testing.T) {
+	req := &PushNotification{
+		Tokens:   []string{"token"},
+		Sound:    "test.aiff",
+		Priority: HIGH,
+	}
+
+	messages := GetAndroidNotification(req)
+	assert.Len(t, messages, 1)
+	msg := messages[0]
+
+	// Check APNS sound is set
+	assert.NotNil(t, msg.APNS)
+	assert.Equal(t, "test.aiff", msg.APNS.Payload.Aps.Sound)
+
+	// Check Android config is set with sound
+	assert.NotNil(t, msg.Android)
+	assert.Equal(t, "test.aiff", msg.Android.Notification.Sound)
+	assert.Equal(t, HIGH, msg.Android.Priority)
+}
+
+func TestConvertDataToStringMap(t *testing.T) {
+	tests := []struct {
+		name string
+		data D
+		want map[string]string
+	}{
+		{
+			name: "empty data",
+			data: D{},
+			want: nil,
+		},
+		{
+			name: "string values",
+			data: D{"key1": "value1", "key2": "value2"},
+			want: map[string]string{"key1": "value1", "key2": "value2"},
+		},
+		{
+			name: "mixed values",
+			data: D{"str": "text", "num": 42, "bool": true},
+			want: map[string]string{"str": "text", "num": "42", "bool": "true"},
+		},
+		{
+			name: "nested object",
+			data: D{"nested": map[string]any{"a": 1}},
+			want: map[string]string{"nested": `{"a":1}`},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := convertDataToStringMap(tt.data)
+			if tt.want == nil {
+				assert.Nil(t, got)
+			} else {
+				assert.Equal(t, tt.want, got)
+			}
+		})
+	}
+}
+
+func TestBuildFCMMessage(t *testing.T) {
+	req := &PushNotification{
+		Tokens: []string{"token"},
+		Title:  "Title",
+		Notification: &messaging.Notification{
+			Title: "Notification Title",
+			Body:  "Notification Body",
+		},
+		Android: &messaging.AndroidConfig{
+			Priority: HIGH,
+		},
+		Webpush: &messaging.WebpushConfig{
+			Headers: map[string]string{"TTL": "3600"},
+		},
+		FCMOptions: &messaging.FCMOptions{
+			AnalyticsLabel: "test-label",
+		},
+	}
+
+	data := map[string]string{"key": "value"}
+	msg := buildFCMMessage(req, data)
+
+	assert.Equal(t, req.Notification, msg.Notification)
+	assert.Equal(t, req.Android, msg.Android)
+	assert.Equal(t, req.Webpush, msg.Webpush)
+	assert.Equal(t, req.FCMOptions, msg.FCMOptions)
+	assert.Equal(t, data, msg.Data)
+}
+
+func TestGetAndroidNotificationWithTopic(t *testing.T) {
+	req := &PushNotification{
+		Platform:  core.PlatFormAndroid,
+		Topic:     "test-topic",
+		Condition: "'dogs' in topics",
+		Message:   "Topic message",
+	}
+
+	messages := GetAndroidNotification(req)
+	assert.Len(t, messages, 1)
+	assert.Equal(t, "test-topic", messages[0].Topic)
+	assert.Equal(t, "'dogs' in topics", messages[0].Condition)
+}
+
+func TestGetAndroidNotificationWithTokens(t *testing.T) {
+	req := &PushNotification{
+		Tokens:  []string{"token1", "token2", "token3"},
+		Message: "Multi token message",
+	}
+
+	messages := GetAndroidNotification(req)
+	assert.Len(t, messages, 3)
+	assert.Equal(t, "token1", messages[0].Token)
+	assert.Equal(t, "token2", messages[1].Token)
+	assert.Equal(t, "token3", messages[2].Token)
+}
+
+func TestGetAndroidNotificationWithTopicAndTokens(t *testing.T) {
+	req := &PushNotification{
+		Platform: core.PlatFormAndroid,
+		Topic:    "test-topic",
+		Tokens:   []string{"token1", "token2"},
+		Message:  "Combined message",
+	}
+
+	messages := GetAndroidNotification(req)
+	// 1 for topic + 2 for tokens = 3 messages
+	assert.Len(t, messages, 3)
+	assert.Equal(t, "test-topic", messages[0].Topic)
+	assert.Equal(t, "token1", messages[1].Token)
+	assert.Equal(t, "token2", messages[2].Token)
+}
+
+func TestFCMDataOnlyMessageKeepsHighPriority(t *testing.T) {
+	req := &PushNotification{
+		Tokens:   []string{"test-token"},
+		Platform: core.PlatFormAndroid,
+		Priority: "high",
+		Data: map[string]any{
+			"type":    "xcall",
+			"room_id": "t_47189",
+		},
+	}
+
+	messages := GetAndroidNotification(req)
+
+	assert.Len(t, messages, 1)
+	assert.NotNil(t, messages[0].Android)
+	assert.Equal(t, "high", messages[0].Android.Priority)
 }

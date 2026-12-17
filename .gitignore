@@ -35,11 +35,11 @@ dist
 custom
 release
 coverage.txt
-
-certificates/
-config.yml
-
-.vscode
 node_modules
+config.yml
 dist/
 .idea
+.claude
+
+certificates/
+.vscode

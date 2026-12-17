@@ -7,9 +7,9 @@ import (
 	"net/url"
 	"os"
 
-	"github.com/jaraxasoftware/gorush/config"
-	"github.com/jaraxasoftware/gorush/core"
-	"github.com/jaraxasoftware/gorush/logx"
+	"github.com/appleboy/gorush/config"
+	"github.com/appleboy/gorush/core"
+	"github.com/appleboy/gorush/logx"
 
 	"firebase.google.com/go/v4/messaging"
 	"github.com/appleboy/go-hms-push/push/model"
@@ -20,7 +20,7 @@ import (
 var json = jsoniter.ConfigCompatibleWithStandardLibrary
 
 // D provide string array
-type D map[string]interface{}
+type D map[string]any
 
 const (
 	// ApnsPriorityLow will tell APNs to send the push message at a time that takes
@@ -49,7 +49,7 @@ type Alert struct {
 	TitleLocArgs    []string `json:"title-loc-args,omitempty"`
 	TitleLocKey     string   `json:"title-loc-key,omitempty"`
 	SummaryArg      string   `json:"summary-arg,omitempty"`
-	SummaryArgCount int      `json:"summary-arg-count,omitempty"`
+	SummaryArgCount int      `json:"summary-arg-count,omitzero"`
 }
 
 // RequestPush support multiple notification request.
@@ -62,30 +62,30 @@ type ResponsePush struct {
 	Logs []logx.LogPushEntry `json:"logs"`
 }
 
-// Subscription is the Webpush subscription object.
+// Subscription is the Web Push subscription object.
 type Subscription struct {
 	Endpoint string `json:"endpoint" binding:"required"`
-	Key      string `json:"key" binding:"required"`
-	Auth     string `json:"auth" binding:"required"`
+	Key      string `json:"key"      binding:"required"`
+	Auth     string `json:"auth"     binding:"required"`
 }
 
 // PushNotification is single notification request
 type PushNotification struct {
 	// Common
-	ID               string      `json:"notif_id,omitempty"`
-	To               string      `json:"to,omitempty"`
-	Topic            string      `json:"topic,omitempty"` // FCM and iOS only
-	Tokens           []string    `json:"tokens" binding:"required"`
-	Platform         int         `json:"platform" binding:"required"`
-	Message          string      `json:"message,omitempty"`
-	Title            string      `json:"title,omitempty"`
-	Image            string      `json:"image,omitempty"`
-	Priority         string      `json:"priority,omitempty"`
-	ContentAvailable bool        `json:"content_available,omitempty"`
-	MutableContent   bool        `json:"mutable_content,omitempty"`
-	Sound            interface{} `json:"sound,omitempty"`
-	Data             D           `json:"data,omitempty"`
-	Retry            int         `json:"retry,omitempty"`
+	ID               string   `json:"notif_id,omitempty"`
+	To               string   `json:"to,omitempty"`
+	Topic            string   `json:"topic,omitempty"` // FCM and iOS only
+	Tokens           []string `json:"tokens"                     binding:"required"`
+	Platform         int      `json:"platform"                   binding:"required"`
+	Message          string   `json:"message,omitempty"`
+	Title            string   `json:"title,omitempty"`
+	Image            string   `json:"image,omitempty"`
+	Priority         string   `json:"priority,omitempty"`
+	ContentAvailable bool     `json:"content_available,omitzero"`
+	MutableContent   bool     `json:"mutable_content,omitzero"`
+	Sound            any      `json:"sound,omitempty"`
+	Data             D        `json:"data,omitempty"`
+	Retry            int      `json:"retry,omitzero"`
 
 	// Android
 	Notification *messaging.Notification  `json:"notification,omitempty"`
@@ -104,10 +104,10 @@ type PushNotification struct {
 	AppSecret          string                     `json:"app_secret,omitempty"`
 	HuaweiNotification *model.AndroidNotification `json:"huawei_notification,omitempty"`
 	HuaweiData         string                     `json:"huawei_data,omitempty"`
-	HuaweiCollapseKey  int                        `json:"huawei_collapse_key,omitempty"`
+	HuaweiCollapseKey  int                        `json:"huawei_collapse_key,omitzero"`
 	HuaweiTTL          string                     `json:"huawei_ttl,omitempty"`
 	BiTag              string                     `json:"bi_tag,omitempty"`
-	FastAppTarget      int                        `json:"fast_app_target,omitempty"`
+	FastAppTarget      int                        `json:"fast_app_target,omitzero"`
 
 	// iOS
 	Expiration  *int64   `json:"expiration,omitempty"`
@@ -118,14 +118,25 @@ type PushNotification struct {
 	Category    string   `json:"category,omitempty"`
 	ThreadID    string   `json:"thread-id,omitempty"`
 	URLArgs     []string `json:"url-args,omitempty"`
-	Alert       Alert    `json:"alert,omitempty"`
-	Production  bool     `json:"production,omitempty"`
-	Development bool     `json:"development,omitempty"`
+	Alert       Alert    `json:"alert,omitzero"`
+	Production  bool     `json:"production,omitzero"`
+	Development bool     `json:"development,omitzero"`
 	SoundName   string   `json:"name,omitempty"`
-	SoundVolume float32  `json:"volume,omitempty"`
+	SoundVolume float32  `json:"volume,omitzero"`
 
 	// ref: https://github.com/sideshow/apns2/blob/54928d6193dfe300b6b88dad72b7e2ae138d4f0a/payload/builder.go#L7-L24
 	InterruptionLevel string `json:"interruption_level,omitempty"`
+
+	// live-activity support
+	// ref: https://apple.co/3MLe2DB
+	ContentState   D        `json:"content-state,omitempty"`
+	StaleDate      int64    `json:"stale-date,omitzero"`
+	DismissalDate  int64    `json:"dismissal-date"`
+	Event          string   `json:"event,omitempty"`
+	Timestamp      int64    `json:"timestamp,omitzero"`
+	AttributesType string   `json:"attributes-type,omitempty"`
+	Attributes     D        `json:"attributes,omitempty"`
+	RelevanceScore *float64 `json:"relevance-score,omitempty"`
 }
 
 // Bytes for queue message
@@ -135,6 +146,24 @@ func (p *PushNotification) Bytes() []byte {
 		panic(err)
 	}
 	return b
+}
+
+// Payload for queue message
+func (p *PushNotification) Payload() []byte {
+	return nil
+}
+
+// Targets returns the identifiers this notification is addressed to: the
+// subscription endpoints for Web Push, the device tokens otherwise.
+func (p *PushNotification) Targets() []string {
+	if p.Platform != core.PlatFormWeb {
+		return p.Tokens
+	}
+	targets := make([]string, 0, len(p.Subscriptions))
+	for i := range p.Subscriptions {
+		targets = append(targets, p.Subscriptions[i].Endpoint)
+	}
+	return targets
 }
 
 // IsTopic check if message format is topic for FCM
@@ -155,17 +184,28 @@ func CheckMessage(req *PushNotification) error {
 		req.Tokens = append(req.Tokens, req.To)
 	}
 
+	// Web Push targets are subscriptions, not tokens.
+	if req.Platform == core.PlatFormWeb {
+		if len(req.Subscriptions) == 0 {
+			return errors.New("please provide at least one web push subscription")
+		}
+		if len(req.Subscriptions) > 500 {
+			msg = "subscriptions must not contain more than 500 elements"
+			logx.LogAccess.Debug(msg)
+			return errors.New(msg)
+		}
+		return nil
+	}
+
 	// if the message is a topic, the tokens field is not required
-	if !req.IsTopic() &&
-		((req.Platform == core.PlatFormWeb && len(req.Subscriptions) == 0) ||
-			(req.Platform != core.PlatFormWeb && len(req.Tokens) == 0)) {
-		return errors.New("tokens must not be nil or empty")
+	if !req.IsTopic() && len(req.Tokens) == 0 {
+		return errors.New("please provide at least one device token")
 	}
 
 	switch req.Platform {
 	case core.PlatFormIos:
 		if len(req.Tokens) == 1 && req.Tokens[0] == "" {
-			msg = "the token must not be empty"
+			msg = "the device token cannot be empty"
 			logx.LogAccess.Debug(msg)
 			return errors.New(msg)
 		}
@@ -173,14 +213,8 @@ func CheckMessage(req *PushNotification) error {
 		core.PlatFormAndroid,
 		core.PlatFormHuawei:
 		if len(req.Tokens) > 500 {
-			msg = "tokens must not contain more than 500 elements"
-			logx.LogAccess.Debug(msg)
-			return errors.New(msg)
-		}
-	case
-		core.PlatFormWeb:
-		if len(req.Subscriptions) > 500 {
-			msg = "subscriptions must not contain more than 500 elements"
+			// https://firebase.google.com/docs/cloud-messaging/send-message#send-messages-to-multiple-devices
+			msg = "you can specify up to 500 device registration tokens per invocation"
 			logx.LogAccess.Debug(msg)
 			return errors.New(msg)
 		}
@@ -203,63 +237,86 @@ func SetProxy(proxy string) error {
 	return nil
 }
 
+// checkIOSConf validates iOS configuration.
+func checkIOSConf(cfg *config.ConfYaml) error {
+	if !cfg.Ios.Enabled {
+		return nil
+	}
+	if cfg.Ios.KeyPath == "" && cfg.Ios.KeyBase64 == "" {
+		return errors.New("missing iOS certificate key")
+	}
+	if cfg.Ios.KeyPath != "" {
+		if _, err := os.Stat(cfg.Ios.KeyPath); os.IsNotExist(err) {
+			return errors.New("certificate file does not exist")
+		}
+	}
+	return nil
+}
+
+// checkAndroidConf validates Android/FCM configuration.
+func checkAndroidConf(cfg *config.ConfYaml) error {
+	if !cfg.Android.Enabled {
+		return nil
+	}
+	credential := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")
+	if cfg.Android.Credential == "" && cfg.Android.KeyPath == "" && credential == "" {
+		return errors.New("missing fcm credential data")
+	}
+	return nil
+}
+
+// checkHuaweiConf validates Huawei/HMS configuration.
+func checkHuaweiConf(cfg *config.ConfYaml) error {
+	if !cfg.Huawei.Enabled {
+		return nil
+	}
+	if cfg.Huawei.AppSecret == "" {
+		return errors.New("missing huawei app secret")
+	}
+	if cfg.Huawei.AppID == "" {
+		return errors.New("missing huawei app id")
+	}
+	return nil
+}
+
+// checkWebConf validates Web Push (VAPID) configuration.
+func checkWebConf(cfg *config.ConfYaml) error {
+	if !cfg.Web.Enabled {
+		return nil
+	}
+	if cfg.Web.VAPIDPrivateKey == "" || cfg.Web.VAPIDPublicKey == "" {
+		return errors.New("missing web VAPID data")
+	}
+	return nil
+}
+
 // CheckPushConf provide check your yml config.
 func CheckPushConf(cfg *config.ConfYaml) error {
 	if !cfg.Ios.Enabled && !cfg.Android.Enabled && !cfg.Huawei.Enabled && !cfg.Web.Enabled {
 		return errors.New("please enable iOS, Android, Web or Huawei config in yml config")
 	}
 
-	if cfg.Ios.Enabled {
-		if cfg.Ios.KeyPath == "" && cfg.Ios.KeyBase64 == "" {
-			return errors.New("missing iOS certificate key")
-		}
-
-		// check certificate file exist
-		if cfg.Ios.KeyPath != "" {
-			if _, err := os.Stat(cfg.Ios.KeyPath); os.IsNotExist(err) {
-				return errors.New("certificate file does not exist")
-			}
-		}
+	if err := checkIOSConf(cfg); err != nil {
+		return err
 	}
-
-	if cfg.Android.Enabled {
-		credential := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")
-		if cfg.Android.Credential == "" &&
-			cfg.Android.KeyPath == "" &&
-			credential == "" {
-			return errors.New("missing fcm credential data")
-		}
+	if err := checkAndroidConf(cfg); err != nil {
+		return err
 	}
-
-	if cfg.Web.Enabled {
-		if cfg.Web.VAPIDPrivateKey == "" ||
-			cfg.Web.VAPIDPublicKey == "" {
-			return errors.New("missing web VAPID data")
-		}
+	if err := checkWebConf(cfg); err != nil {
+		return err
 	}
-
-	if cfg.Huawei.Enabled {
-		if cfg.Huawei.AppSecret == "" {
-			return errors.New("missing huawei app secret")
-		}
-
-		if cfg.Huawei.AppID == "" {
-			return errors.New("missing huawei app id")
-		}
-	}
-
-	return nil
+	return checkHuaweiConf(cfg)
 }
 
 // SendNotification provide send notification.
 func SendNotification(
 	ctx context.Context,
-	req qcore.QueuedMessage,
+	req qcore.TaskMessage,
 	cfg *config.ConfYaml,
 ) (resp *ResponsePush, err error) {
 	v, ok := req.(*PushNotification)
 	if !ok {
-		if err = json.Unmarshal(req.Bytes(), &v); err != nil {
+		if err = json.Unmarshal(req.Payload(), &v); err != nil {
 			return nil, err
 		}
 	}
@@ -276,8 +333,22 @@ func SendNotification(
 	}
 
 	if cfg.Core.FeedbackURL != "" {
-		for _, l := range resp.Logs {
-			err := DispatchFeedback(ctx, l, cfg.Core.FeedbackURL, cfg.Core.FeedbackTimeout, cfg.Core.FeedbackHeader)
+		var logs []logx.LogPushEntry
+
+		if resp != nil {
+			logs = resp.Logs
+		} else {
+			logs = makeErrorLogs(cfg, v, err)
+		}
+
+		for _, l := range logs {
+			err := DispatchFeedback(
+				ctx,
+				l,
+				cfg.Core.FeedbackURL,
+				cfg.Core.FeedbackTimeout,
+				cfg.Core.FeedbackHeader,
+			)
 			if err != nil {
 				logx.LogError.Error(err)
 			}
@@ -287,9 +358,32 @@ func SendNotification(
 	return resp, err
 }
 
+// makeErrorLogs creates a list of LogPushEntries for each token in notification
+// in case when logs are not returned from PushToXYZ() and error err is not nil
+func makeErrorLogs(
+	cfg *config.ConfYaml,
+	notification *PushNotification,
+	err error,
+) []logx.LogPushEntry {
+	if err == nil {
+		return []logx.LogPushEntry{}
+	}
+
+	targets := notification.Targets()
+	logs := make([]logx.LogPushEntry, 0, len(targets))
+
+	for _, token := range targets {
+		log := logPush(cfg, core.FailedPush, token, notification, err)
+
+		logs = append(logs, log)
+	}
+
+	return logs
+}
+
 // Run send notification
-var Run = func(cfg *config.ConfYaml) func(ctx context.Context, msg qcore.QueuedMessage) error {
-	return func(ctx context.Context, msg qcore.QueuedMessage) error {
+var Run = func(cfg *config.ConfYaml) func(ctx context.Context, msg qcore.TaskMessage) error {
+	return func(ctx context.Context, msg qcore.TaskMessage) error {
 		_, err := SendNotification(ctx, msg, cfg)
 		return err
 	}

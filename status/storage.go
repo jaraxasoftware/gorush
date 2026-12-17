@@ -1,7 +1,7 @@
 package status
 
 import (
-	"github.com/jaraxasoftware/gorush/core"
+	"github.com/appleboy/gorush/core"
 )
 
 type StateStorage struct {

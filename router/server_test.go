@@ -6,16 +6,18 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/jaraxasoftware/gorush/config"
-	"github.com/jaraxasoftware/gorush/core"
-	"github.com/jaraxasoftware/gorush/logx"
-	"github.com/jaraxasoftware/gorush/notify"
-	"github.com/jaraxasoftware/gorush/status"
+	"github.com/appleboy/gorush/config"
+	"github.com/appleboy/gorush/core"
+	"github.com/appleboy/gorush/logx"
+	"github.com/appleboy/gorush/notify"
+	"github.com/appleboy/gorush/status"
 
 	"github.com/appleboy/gofight/v2"
 	"github.com/buger/jsonparser"
@@ -23,6 +25,7 @@ import (
 	"github.com/golang-queue/queue"
 	qcore "github.com/golang-queue/queue/core"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var (
@@ -45,8 +48,8 @@ func TestMain(m *testing.M) {
 	}
 
 	q = queue.NewPool(
-		int(cfg.Core.WorkerNum),
-		queue.WithFn(func(ctx context.Context, msg qcore.QueuedMessage) error {
+		cfg.Core.WorkerNum,
+		queue.WithFn(func(ctx context.Context, msg qcore.TaskMessage) error {
 			_, err := notify.SendNotification(ctx, msg, cfg)
 			return err
 		}),
@@ -69,7 +72,7 @@ func initTest() *config.ConfYaml {
 // testRequest is testing url string if server is running
 func testRequest(t *testing.T, url string) {
 	tr := &http.Transport{
-		//nolint:gosec
+		//nolint:gosec // InsecureSkipVerify is needed for testing with self-signed certificates
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
 	}
 	client := &http.Client{
@@ -77,7 +80,7 @@ func testRequest(t *testing.T, url string) {
 		Transport: tr,
 	}
 	req, _ := http.NewRequestWithContext(
-		context.Background(),
+		t.Context(),
 		http.MethodGet,
 		url,
 		nil,
@@ -89,10 +92,10 @@ func testRequest(t *testing.T, url string) {
 		}
 	}()
 
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	_, ioerr := io.ReadAll(resp.Body)
-	assert.NoError(t, ioerr)
+	require.NoError(t, ioerr)
 	assert.Equal(t, "200 OK", resp.Status, "should get a 200")
 }
 
@@ -110,7 +113,7 @@ func TestRunNormalServer(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	go func() {
 		assert.NoError(t, RunHTTPServer(ctx, cfg, q))
 	}()
@@ -134,7 +137,7 @@ func TestRunTLSServer(t *testing.T) {
 	cfg.Core.CertPath = "../certificate/localhost.cert"
 	cfg.Core.KeyPath = "../certificate/localhost.key"
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	go func() {
 		assert.NoError(t, RunHTTPServer(ctx, cfg, q))
 	}()
@@ -151,9 +154,9 @@ func TestRunTLSServer(t *testing.T) {
 }
 
 func TestRunTLSBase64Server(t *testing.T) {
-	//nolint
+	//nolint:lll // base64-encoded test certificate must remain on a single line
 	cert := `LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUMrekNDQWVPZ0F3SUJBZ0lKQUxiWkVEdlVRckZLTUEwR0NTcUdTSWIzRFFFQkJRVUFNQlF4RWpBUUJnTlYKQkFNTUNXeHZZMkZzYUc5emREQWVGdzB4TmpBek1qZ3dNek13TkRGYUZ3MHlOakF6TWpZd016TXdOREZhTUJReApFakFRQmdOVkJBTU1DV3h2WTJGc2FHOXpkRENDQVNJd0RRWUpLb1pJaHZjTkFRRUJCUUFEZ2dFUEFEQ0NBUW9DCmdnRUJBTWoxK3hnNGpWTHpWbkI1ajduMXVsMzBXRUU0QkN6Y05GeGc1QU9CNUg1cSt3amUwWVlpVkZnNlBReXYKR0NpcHFJUlhWUmRWUTFoSFNldW5ZR0tlOGxxM1NiMVg4UFVKMTJ2OXVSYnBTOURLMU93cWs4cnNQRHU2c1ZUTApxS0tnSDFaOHlhenphUzBBYlh1QTVlOWdPL1J6aWpibnBFUCtxdU00ZHVlaU1QVkVKeUxxK0VvSVFZK01NOE1QCjhkWnpMNFhabDd3TDRVc0NON3JQY082VzN0bG5UMGlPM2g5Yy9ZbTJoRmh6K0tOSjlLUlJDdnRQR1pFU2lndEsKYkhzWEgwOTlXRG84di9XcDUvZXZCdy8rSkQwb3B4bUNmSElCQUxIdDl2NTNSdnZzRFoxdDMzUnB1NUM4em5FWQpZMkF5N05neGhxanFvV0pxQTQ4bEplQTBjbHNDQXdFQUFhTlFNRTR3SFFZRFZSME9CQllFRkMwYlRVMVhvZmVoCk5LSWVsYXNoSXNxS2lkRFlNQjhHQTFVZEl3UVlNQmFBRkMwYlRVMVhvZmVoTktJZWxhc2hJc3FLaWREWU1Bd0cKQTFVZEV3UUZNQU1CQWY4d0RRWUpLb1pJaHZjTkFRRUZCUUFEZ2dFQkFBaUpMOElNVHdOWDlYcVFXWURGZ2tHNApBbnJWd1FocmVBcUM5clN4RENqcXFuTUhQSEd6Y0NlRE1MQU1vaDBrT3kyMG5vd1VHTnRDWjB1QnZuWDJxMWJOCmcxanQrR0JjTEpEUjNMTDRDcE5PbG0zWWhPeWN1TmZXTXhUQTdCWGttblNyWkQvN0toQXJzQkVZOGF1bHh3S0oKSFJnTmxJd2Uxb0ZEMVlkWDFCUzVwcDR0MjVCNlZxNEEzRk1NVWtWb1dFNjg4bkUxNjhodlFnd2pySGtnSGh3ZQplTjhsR0UyRGhGcmFYbldtRE1kd2FIRDNIUkZHaHlwcElGTitmN0JxYldYOWdNK1QyWVJUZk9iSVhMV2JxSkxECjNNay9Oa3hxVmNnNGVZNTR3SjF1ZkNVR0FZQUlhWTZmUXFpTlV6OG5od0szdDQ1TkJWVDl5L3VKWHFuVEx5WT0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=`
-	//nolint
+	//nolint:lll // base64-encoded test private key must remain on a single line
 	key := `LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQpNSUlFb2dJQkFBS0NBUUVBeVBYN0dEaU5Vdk5XY0htUHVmVzZYZlJZUVRnRUxOdzBYR0RrQTRIa2ZtcjdDTjdSCmhpSlVXRG85REs4WUtLbW9oRmRWRjFWRFdFZEo2NmRnWXA3eVdyZEp2VmZ3OVFuWGEvMjVGdWxMME1yVTdDcVQKeXV3OE83cXhWTXVvb3FBZlZuekpyUE5wTFFCdGU0RGw3MkE3OUhPS051ZWtRLzZxNHpoMjU2SXc5VVFuSXVyNApTZ2hCajR3end3L3gxbk12aGRtWHZBdmhTd0kzdXM5dzdwYmUyV2RQU0k3ZUgxejlpYmFFV0hQNG8wbjBwRkVLCiswOFprUktLQzBwc2V4Y2ZUMzFZT2p5Lzlhbm45NjhIRC80a1BTaW5HWUo4Y2dFQXNlMzIvbmRHKyt3Tm5XM2YKZEdtN2tMek9jUmhqWURMczJER0dxT3FoWW1vRGp5VWw0RFJ5V3dJREFRQUJBb0lCQUdUS3FzTjlLYlNmQTQycQpDcUkwVXVMb3VKTU5hMXFzbno1dUFpNllLV2dXZEE0QTQ0bXBFakNtRlJTVmhVSnZ4V3VLK2N5WUlRelh4SVdECkQxNm5aZHFGNzJBZUNXWjlKeVNzdnZaMDBHZktNM3kzNWlSeTA4c0pXZ096bWNMbkdKQ2lTZXlLc1FlM0hUSkMKZGhEWGJYcXZzSFRWUFpnMDFMVGVEeFVpVGZmVThOTUtxUjJBZWNRMnNURHdYRWhBblR5QXRuemwvWGFCZ0Z6dQpVNkc3RnpHTTV5OWJ4a2ZRVmt2eStERUprSEdOT2p6d2NWZkJ5eVZsNjEwaXhtRzF2bXhWajlQYldtSVBzVVY4CnlTbWpodkRRYk9mb3hXMGg5dlRsVHFHdFFjQnc5NjJvc25ERE1XRkNkTTdsek8wVDdSUm5QVkdJUnBDSk9LaHEKa2VxSEt3RUNnWUVBOHd3SS9pWnVnaG9UWFRORzlMblFRL1dBdHNxTzgwRWpNVFVoZW81STFrT3ptVXowOXB5aAppQXNVRG9OMC8yNnRaNVdOamxueVp1N2R2VGMveDNkVFpwbU5ub284Z2NWYlFORUNEUnpxZnVROVBQWG0xU041CjZwZUJxQXZCdjc4aGpWMDVhWHpQRy9WQmJlaWc3bDI5OUVhckVBK2Evb0gzS3JnRG9xVnFFMEVDZ1lFQTA2dkEKWUptZ2c0ZlpSdWNBWW9hWXNMejlaOXJDRmpUZTFQQlRtVUprYk9SOHZGSUhIVFRFV2kvU3V4WEwwd0RTZW9FMgo3QlFtODZnQ0M3L0tnUmRyem9CcVo1cVM5TXYyZHNMZ1k2MzVWU2dqamZaa1ZMaUgxVlJScFNRT2JZbmZveXNnCmdhdGNIU0tNRXhkNFNMUUJ5QXVJbVhQK0w1YXlEQmNFSmZicVNwc0NnWUI3OElzMWIwdXpOTERqT2g3WTlWaHIKRDJxUHpFT1JjSW9Oc2RaY3RPb1h1WGFBbW1uZ3lJYm01UjlaTjFnV1djNDdvRndMVjNyeFdxWGdzNmZtZzhjWAo3djMwOXZGY0M5UTQvVnhhYTRCNUxOSzluM2dUQUlCUFRPdGxVbmwrMm15MXRmQnRCcVJtMFc2SUtiVEhXUzVnCnZ4akVtL0NpRUl5R1VFZ3FUTWdIQVFLQmdCS3VYZFFvdXRuZzYzUXVmd0l6RHRiS1Z6TUxRNFhpTktobWJYcGgKT2F2Q25wK2dQYkIrTDdZbDhsdEFtVFNPSmdWWjBoY1QwRHhBMzYxWngrMk11NThHQmw0T2JsbmNobXdFMXZqMQpLY1F5UHJFUXhkb1VUeWlzd0dmcXZyczhKOWltdmIrejkvVTZUMUtBQjhXaTNXVmlYelByNE1zaWFhUlhnNjQyCkZJZHhBb0dBWjcvNzM1ZGtoSmN5T2ZzK0xLc0xyNjhKU3N0b29yWE9ZdmRNdTErSkdhOWlMdWhuSEVjTVZXQzgKSXVpaHpQZmxvWnRNYkdZa1pKbjhsM0JlR2Q4aG1mRnRnVGdaR1BvVlJldGZ0MkxERkxuUHhwMnNFSDVPRkxzUQpSK0sva0FPdWw4ZVN0V3VNWE9GQTlwTXpHa0dFZ0lGSk1KT3lhSk9OM2tlZFFJOGRlQ009Ci0tLS0tRU5EIFJTQSBQUklWQVRFIEtFWS0tLS0tCg==`
 	cfg := initTest()
 
@@ -164,7 +167,7 @@ func TestRunTLSBase64Server(t *testing.T) {
 	cfg.Core.CertBase64 = cert
 	cfg.Core.KeyBase64 = key
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	go func() {
 		assert.NoError(t, RunHTTPServer(ctx, cfg, q))
 	}()
@@ -183,7 +186,7 @@ func TestRunTLSBase64Server(t *testing.T) {
 func TestRunAutoTLSServer(t *testing.T) {
 	cfg := initTest()
 	cfg.Core.AutoTLS.Enabled = true
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	go func() {
 		assert.NoError(t, RunHTTPServer(ctx, cfg, q))
 	}()
@@ -205,7 +208,7 @@ func TestLoadTLSCertError(t *testing.T) {
 	cfg.Core.CertPath = "../config/config.yml"
 	cfg.Core.KeyPath = "../config/config.yml"
 
-	assert.Error(t, RunHTTPServer(context.Background(), cfg, q))
+	assert.Error(t, RunHTTPServer(t.Context(), cfg, q))
 }
 
 func TestMissingTLSCertcfgg(t *testing.T) {
@@ -218,8 +221,8 @@ func TestMissingTLSCertcfgg(t *testing.T) {
 	cfg.Core.CertBase64 = ""
 	cfg.Core.KeyBase64 = ""
 
-	err := RunHTTPServer(context.Background(), cfg, q)
-	assert.Error(t, RunHTTPServer(context.Background(), cfg, q))
+	err := RunHTTPServer(t.Context(), cfg, q)
+	require.Error(t, RunHTTPServer(t.Context(), cfg, q))
 	assert.Equal(t, "missing https cert config", err.Error())
 }
 
@@ -280,11 +283,22 @@ func TestAPIStatusAppHandler(t *testing.T) {
 func TestAPIConfigHandler(t *testing.T) {
 	cfg := initTest()
 
+	// Set sensitive values to verify they are redacted
+	cfg.Android.Credential = "secret-fcm-credential"
+	cfg.Ios.Password = "secret-ios-password"
+	cfg.Stat.Redis.Password = "secret-redis-password"
+
 	r := gofight.New()
 
 	r.GET("/api/config").
 		Run(routerEngine(cfg, q), func(r gofight.HTTPResponse, rq gofight.HTTPRequest) {
-			assert.Equal(t, http.StatusCreated, r.Code)
+			assert.Equal(t, http.StatusOK, r.Code)
+
+			body := r.Body.String()
+			assert.NotContains(t, body, "secret-fcm-credential")
+			assert.NotContains(t, body, "secret-ios-password")
+			assert.NotContains(t, body, "secret-redis-password")
+			assert.Contains(t, body, "[REDACTED]")
 		})
 }
 
@@ -462,20 +476,20 @@ func TestVersionHandler(t *testing.T) {
 func TestDisabledHTTPServer(t *testing.T) {
 	cfg := initTest()
 	cfg.Core.Enabled = false
-	err := RunHTTPServer(context.Background(), cfg, q)
+	err := RunHTTPServer(t.Context(), cfg, q)
 	cfg.Core.Enabled = true
 
-	assert.Nil(t, err)
+	require.NoError(t, err)
 }
 
 func TestSenMultipleNotifications(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	cfg := initTest()
 
 	cfg.Ios.Enabled = true
 	cfg.Ios.KeyPath = testKeyPath
 	err := notify.InitAPNSClient(ctx, cfg)
-	assert.Nil(t, err)
+	require.NoError(t, err)
 
 	cfg.Android.Enabled = true
 	cfg.Android.Credential = os.Getenv("FCM_CREDENTIAL")
@@ -486,7 +500,9 @@ func TestSenMultipleNotifications(t *testing.T) {
 		Notifications: []notify.PushNotification{
 			// ios
 			{
-				Tokens:   []string{"11aa01229f15f0f0c52029d8cf8cd0aeaf2365fe4cebc4af26cd6d76b7919ef7"},
+				Tokens: []string{
+					"11aa01229f15f0f0c52029d8cf8cd0aeaf2365fe4cebc4af26cd6d76b7919ef7",
+				},
 				Platform: core.PlatFormIos,
 				Message:  "Welcome iOS",
 			},
@@ -501,17 +517,17 @@ func TestSenMultipleNotifications(t *testing.T) {
 
 	count, logs := handleNotification(ctx, cfg, req, q)
 	assert.Equal(t, 3, count)
-	assert.Equal(t, 0, len(logs))
+	assert.Empty(t, logs)
 }
 
 func TestDisabledAndroidNotifications(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	cfg := initTest()
 
 	cfg.Ios.Enabled = true
 	cfg.Ios.KeyPath = testKeyPath
 	err := notify.InitAPNSClient(ctx, cfg)
-	assert.Nil(t, err)
+	require.NoError(t, err)
 
 	cfg.Android.Enabled = false
 	cfg.Android.Credential = os.Getenv("FCM_CREDENTIAL")
@@ -522,7 +538,9 @@ func TestDisabledAndroidNotifications(t *testing.T) {
 		Notifications: []notify.PushNotification{
 			// ios
 			{
-				Tokens:   []string{"11aa01229f15f0f0c5209d8cf8cd0aeaf2365fe4cebc4af26cd6d76b7919ef7"},
+				Tokens: []string{
+					"11aa01229f15f0f0c5209d8cf8cd0aeaf2365fe4cebc4af26cd6d76b7919ef7",
+				},
 				Platform: core.PlatFormIos,
 				Message:  "Welcome iOS",
 			},
@@ -537,17 +555,17 @@ func TestDisabledAndroidNotifications(t *testing.T) {
 
 	count, logs := handleNotification(ctx, cfg, req, q)
 	assert.Equal(t, 1, count)
-	assert.Equal(t, 0, len(logs))
+	assert.Empty(t, logs)
 }
 
 func TestSyncModeForNotifications(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	cfg := initTest()
 
 	cfg.Ios.Enabled = true
 	cfg.Ios.KeyPath = testKeyPath
 	err := notify.InitAPNSClient(ctx, cfg)
-	assert.Nil(t, err)
+	require.NoError(t, err)
 
 	cfg.Android.Enabled = true
 	cfg.Android.Credential = os.Getenv("FCM_CREDENTIAL")
@@ -578,11 +596,11 @@ func TestSyncModeForNotifications(t *testing.T) {
 
 	count, logs := handleNotification(ctx, cfg, req, q)
 	assert.Equal(t, 3, count)
-	assert.Equal(t, 2, len(logs))
+	assert.Len(t, logs, 3)
 }
 
 func TestSyncModeForTopicNotification(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	cfg := initTest()
 
 	cfg.Android.Enabled = true
@@ -621,11 +639,14 @@ func TestSyncModeForTopicNotification(t *testing.T) {
 
 	count, logs := handleNotification(ctx, cfg, req, q)
 	assert.Equal(t, 2, count)
-	assert.Equal(t, 0, len(logs))
+	// The malformed topic is rejected client-side by the Firebase SDK
+	// ("malformed topic name"), which produces exactly one failure log.
+	require.Len(t, logs, 1)
+	assert.Contains(t, logs[0].Error, "malformed topic name")
 }
 
 func TestSyncModeForDeviceGroupNotification(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	cfg := initTest()
 
 	cfg.Android.Enabled = true
@@ -649,17 +670,17 @@ func TestSyncModeForDeviceGroupNotification(t *testing.T) {
 	// success
 	count, logs := handleNotification(ctx, cfg, req, q)
 	assert.Equal(t, 1, count)
-	assert.Equal(t, 0, len(logs))
+	assert.Empty(t, logs)
 }
 
 func TestDisabledIosNotifications(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	cfg := initTest()
 
 	cfg.Ios.Enabled = false
 	cfg.Ios.KeyPath = testKeyPath
 	err := notify.InitAPNSClient(ctx, cfg)
-	assert.Nil(t, err)
+	require.NoError(t, err)
 
 	cfg.Android.Enabled = true
 	cfg.Android.Credential = os.Getenv("FCM_CREDENTIAL")
@@ -670,7 +691,9 @@ func TestDisabledIosNotifications(t *testing.T) {
 		Notifications: []notify.PushNotification{
 			// ios
 			{
-				Tokens:   []string{"11aa01229f15f0f0c52021d8cf3cd0ae1f2365fe4cebc4af26cd6d76b7919ef7"},
+				Tokens: []string{
+					"11aa01229f15f0f0c52021d8cf3cd0ae1f2365fe4cebc4af26cd6d76b7919ef7",
+				},
 				Platform: core.PlatFormIos,
 				Message:  "Welcome iOS platform",
 			},
@@ -685,5 +708,309 @@ func TestDisabledIosNotifications(t *testing.T) {
 
 	count, logs := handleNotification(ctx, cfg, req, q)
 	assert.Equal(t, 2, count)
-	assert.Equal(t, 0, len(logs))
+	assert.Empty(t, logs)
+}
+
+// Tests for refactored helper functions
+
+func TestIsPlatformEnabled(t *testing.T) {
+	cfg := initTest()
+
+	tests := []struct {
+		name           string
+		platform       int
+		iosEnabled     bool
+		androidEnabled bool
+		huaweiEnabled  bool
+		want           bool
+	}{
+		{
+			name:       "iOS enabled",
+			platform:   core.PlatFormIos,
+			iosEnabled: true,
+			want:       true,
+		},
+		{
+			name:       "iOS disabled",
+			platform:   core.PlatFormIos,
+			iosEnabled: false,
+			want:       false,
+		},
+		{
+			name:           "Android enabled",
+			platform:       core.PlatFormAndroid,
+			androidEnabled: true,
+			want:           true,
+		},
+		{
+			name:           "Android disabled",
+			platform:       core.PlatFormAndroid,
+			androidEnabled: false,
+			want:           false,
+		},
+		{
+			name:          "Huawei enabled",
+			platform:      core.PlatFormHuawei,
+			huaweiEnabled: true,
+			want:          true,
+		},
+		{
+			name:          "Huawei disabled",
+			platform:      core.PlatFormHuawei,
+			huaweiEnabled: false,
+			want:          false,
+		},
+		{
+			name:     "Unknown platform",
+			platform: 99,
+			want:     false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg.Ios.Enabled = tt.iosEnabled
+			cfg.Android.Enabled = tt.androidEnabled
+			cfg.Huawei.Enabled = tt.huaweiEnabled
+
+			got := isPlatformEnabled(cfg, tt.platform)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestFilterEnabledNotifications(t *testing.T) {
+	cfg := initTest()
+	cfg.Ios.Enabled = true
+	cfg.Android.Enabled = true
+	cfg.Huawei.Enabled = false
+
+	notifications := []notify.PushNotification{
+		{Platform: core.PlatFormIos, Message: "iOS message"},
+		{Platform: core.PlatFormAndroid, Message: "Android message"},
+		{Platform: core.PlatFormHuawei, Message: "Huawei message"},
+		{Platform: core.PlatFormIos, Message: "iOS message 2"},
+	}
+
+	result := filterEnabledNotifications(cfg, notifications)
+
+	assert.Len(t, result, 3)
+	assert.Equal(t, "iOS message", result[0].Message)
+	assert.Equal(t, "Android message", result[1].Message)
+	assert.Equal(t, "iOS message 2", result[2].Message)
+}
+
+func TestFilterEnabledNotificationsAllDisabled(t *testing.T) {
+	cfg := initTest()
+	cfg.Ios.Enabled = false
+	cfg.Android.Enabled = false
+	cfg.Huawei.Enabled = false
+
+	notifications := []notify.PushNotification{
+		{Platform: core.PlatFormIos, Message: "iOS message"},
+		{Platform: core.PlatFormAndroid, Message: "Android message"},
+	}
+
+	result := filterEnabledNotifications(cfg, notifications)
+
+	assert.Empty(t, result)
+}
+
+func TestCountNotificationTargets(t *testing.T) {
+	tests := []struct {
+		name         string
+		notification *notify.PushNotification
+		want         int
+	}{
+		{
+			name: "tokens only",
+			notification: &notify.PushNotification{
+				Tokens: []string{"token1", "token2", "token3"},
+			},
+			want: 3,
+		},
+		{
+			name: "topic only",
+			notification: &notify.PushNotification{
+				Topic: "test-topic",
+			},
+			want: 1,
+		},
+		{
+			name: "tokens and topic",
+			notification: &notify.PushNotification{
+				Tokens: []string{"token1", "token2"},
+				Topic:  "test-topic",
+			},
+			want: 3,
+		},
+		{
+			name:         "empty notification",
+			notification: &notify.PushNotification{},
+			want:         0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := countNotificationTargets(tt.notification)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+type authRoute struct {
+	method string
+	path   string
+	body   string
+}
+
+func protectedRoutes(cfg *config.ConfYaml) []authRoute {
+	pushBody := `{"notifications":[{"tokens":["t"],"platform":2,"message":"hi"}]}`
+	return []authRoute{
+		{http.MethodPost, cfg.API.PushURI, pushBody},
+		{http.MethodGet, cfg.API.ConfigURI, ""},
+		{http.MethodGet, cfg.API.StatGoURI, ""},
+		{http.MethodGet, cfg.API.StatAppURI, ""},
+		{http.MethodGet, cfg.API.SysStatURI, ""},
+		{http.MethodGet, cfg.API.MetricURI, ""},
+	}
+}
+
+func publicRoutes(cfg *config.ConfYaml) []authRoute {
+	return []authRoute{
+		{http.MethodGet, cfg.API.HealthURI, ""},
+		{http.MethodHead, cfg.API.HealthURI, ""},
+		{http.MethodGet, "/version", ""},
+		{http.MethodGet, "/", ""},
+	}
+}
+
+func doAuthRequest(
+	t *testing.T,
+	h http.Handler,
+	rt authRoute,
+	authorization string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequestWithContext(
+		context.Background(), rt.method, rt.path, strings.NewReader(rt.body),
+	)
+	if rt.body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
+func TestAuthMiddlewareProtectedRoutesRejectInvalid(t *testing.T) {
+	cfg := initTest()
+	// Platform enabled: if auth failed open, the push would be enqueued.
+	cfg.Android.Enabled = true
+	cfg.API.Auth.Tokens = []string{"s3cret", "other"}
+	engine := routerEngine(cfg, q)
+
+	invalid := []struct {
+		name   string
+		header string
+	}{
+		{"no header", ""},
+		{"wrong token", "Bearer wrong"},
+		{"basic scheme", "Basic czNjcmV0"},
+		{"scheme only", "Bearer"},
+		{"empty token", "Bearer "},
+		{"extra token", "Bearer s3cret extra"},
+		{"double space", "Bearer  s3cret"},
+		{"token without scheme", "s3cret"},
+		{"prefix of token", "Bearer s3cre"},
+	}
+
+	submitted := q.SubmittedTasks()
+	for _, rt := range protectedRoutes(cfg) {
+		for _, tc := range invalid {
+			t.Run(rt.method+" "+rt.path+" "+tc.name, func(t *testing.T) {
+				w := doAuthRequest(t, engine, rt, tc.header)
+				assert.Equal(t, http.StatusUnauthorized, w.Code)
+				code, err := jsonparser.GetInt(w.Body.Bytes(), "code")
+				require.NoError(t, err)
+				assert.Equal(t, int64(http.StatusUnauthorized), code)
+				msg, err := jsonparser.GetString(w.Body.Bytes(), "message")
+				require.NoError(t, err)
+				assert.NotEmpty(t, msg)
+				assert.NotContains(t, w.Body.String(), "s3cret")
+			})
+		}
+	}
+	assert.Equal(t, submitted, q.SubmittedTasks(), "rejected requests must not enqueue")
+}
+
+func TestAuthMiddlewareProtectedRoutesAcceptValid(t *testing.T) {
+	cfg := initTest()
+	// Platform disabled so the push is accepted without contacting FCM.
+	cfg.Android.Enabled = false
+	cfg.API.Auth.Tokens = []string{"s3cret", "other"}
+	engine := routerEngine(cfg, q)
+
+	for _, header := range []string{"Bearer s3cret", "bearer other", "BEARER s3cret"} {
+		for _, rt := range protectedRoutes(cfg) {
+			t.Run(rt.method+" "+rt.path+" "+header, func(t *testing.T) {
+				w := doAuthRequest(t, engine, rt, header)
+				assert.Equal(t, http.StatusOK, w.Code)
+			})
+		}
+	}
+}
+
+func TestAuthMiddlewarePublicRoutes(t *testing.T) {
+	cfg := initTest()
+	cfg.API.Auth.Tokens = []string{"s3cret"}
+	engine := routerEngine(cfg, q)
+
+	for _, rt := range publicRoutes(cfg) {
+		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
+			w := doAuthRequest(t, engine, rt, "")
+			assert.Equal(t, http.StatusOK, w.Code)
+		})
+	}
+}
+
+func TestAuthMiddlewareDisabled(t *testing.T) {
+	for name, tokens := range map[string][]string{
+		"nil":          nil,
+		"empty":        {},
+		"blank tokens": {"", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := initTest()
+			cfg.Android.Enabled = false
+			cfg.API.Auth.Tokens = tokens
+			engine := routerEngine(cfg, q)
+
+			for _, rt := range append(protectedRoutes(cfg), publicRoutes(cfg)...) {
+				w := doAuthRequest(t, engine, rt, "")
+				assert.Equal(t, http.StatusOK, w.Code, rt.method+" "+rt.path)
+			}
+		})
+	}
+}
+
+func TestAPIConfigHandlerRedactsAuthTokens(t *testing.T) {
+	cfg := initTest()
+	cfg.API.Auth.Tokens = []string{"s3cret-token"}
+	cfg.Huawei.AppID = "secret-hms-appid"
+	cfg.Core.FeedbackURL = "https://secret.example.com/hook"
+	engine := routerEngine(cfg, q)
+
+	rt := authRoute{http.MethodGet, cfg.API.ConfigURI, ""}
+	w := doAuthRequest(t, engine, rt, "Bearer s3cret-token")
+	assert.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.NotContains(t, body, "s3cret-token")
+	assert.NotContains(t, body, "secret-hms-appid")
+	assert.NotContains(t, body, "secret.example.com")
+	assert.Contains(t, body, "[REDACTED]")
 }

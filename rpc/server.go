@@ -3,17 +3,20 @@ package rpc
 import (
 	"context"
 	"crypto/tls"
-	"fmt"
+	"errors"
+	"log"
+	"math"
 	"net"
 	"runtime/debug"
 	"strings"
 	"sync"
 
-	"github.com/jaraxasoftware/gorush/config"
-	"github.com/jaraxasoftware/gorush/core"
-	"github.com/jaraxasoftware/gorush/logx"
-	"github.com/jaraxasoftware/gorush/notify"
-	"github.com/jaraxasoftware/gorush/rpc/proto"
+	"firebase.google.com/go/v4/messaging"
+	"github.com/appleboy/gorush/config"
+	"github.com/appleboy/gorush/core"
+	"github.com/appleboy/gorush/logx"
+	"github.com/appleboy/gorush/notify"
+	"github.com/appleboy/gorush/rpc/proto"
 
 	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
 	grpc_recovery "github.com/grpc-ecosystem/go-grpc-middleware/recovery"
@@ -22,6 +25,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
 )
@@ -43,7 +47,10 @@ func NewServer(cfg *config.ConfYaml) *Server {
 }
 
 // Check implements `service Health`.
-func (s *Server) Check(ctx context.Context, in *proto.HealthCheckRequest) (*proto.HealthCheckResponse, error) {
+func (s *Server) Check(
+	ctx context.Context,
+	in *proto.HealthCheckRequest,
+) (*proto.HealthCheckResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if in.Service == "" {
@@ -61,7 +68,10 @@ func (s *Server) Check(ctx context.Context, in *proto.HealthCheckRequest) (*prot
 }
 
 // Send implements helloworld.GreeterServer
-func (s *Server) Send(ctx context.Context, in *proto.NotificationRequest) (*proto.NotificationReply, error) {
+func (s *Server) Send(
+	ctx context.Context,
+	in *proto.NotificationRequest,
+) (*proto.NotificationReply, error) {
 	badge := int(in.Badge)
 	notification := notify.PushNotification{
 		ID:               in.ID,
@@ -95,7 +105,7 @@ func (s *Server) Send(ctx context.Context, in *proto.NotificationRequest) (*prot
 			Body:         in.Alert.Body,
 			Subtitle:     in.Alert.Subtitle,
 			Action:       in.Alert.Action,
-			ActionLocKey: in.Alert.Action,
+			ActionLocKey: in.Alert.ActionLocKey,
 			LaunchImage:  in.Alert.LaunchImage,
 			LocArgs:      in.Alert.LocArgs,
 			LocKey:       in.Alert.LocKey,
@@ -108,17 +118,70 @@ func (s *Server) Send(ctx context.Context, in *proto.NotificationRequest) (*prot
 		notification.Data = in.Data.AsMap()
 	}
 
+	if in.FcmOptions != nil {
+		notification.FCMOptions = &messaging.FCMOptions{
+			AnalyticsLabel: in.FcmOptions.AnalyticsLabel,
+		}
+	}
+
 	go func() {
+		ctx := context.Background()
 		_, err := notify.SendNotification(ctx, &notification, s.cfg)
 		if err != nil {
 			logx.LogError.Error(err)
 		}
 	}()
 
+	counts, err := safeIntToInt32(len(notification.Tokens))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
 	return &proto.NotificationReply{
 		Success: true,
-		Counts:  int32(len(notification.Tokens)),
+		Counts:  counts,
 	}, nil
+}
+
+// safeIntToInt32 converts an int to an int32, returning an error if the int is out of range.
+func safeIntToInt32(n int) (int32, error) {
+	if n < math.MinInt32 || n > math.MaxInt32 {
+		return 0, errors.New("integer overflow: value out of int32 range")
+	}
+	return int32(n), nil
+}
+
+// healthCheckMethod is the full gRPC method name of the health check, which
+// stays unauthenticated so probes keep working when auth is enabled.
+const healthCheckMethod = "/proto.Health/Check"
+
+// authUnaryInterceptor requires "authorization: Bearer <token>" metadata
+// matching one of the configured tokens. When no non-empty token is configured
+// it passes every call through. The health check is always allowed.
+func authUnaryInterceptor(tokens []string) grpc.UnaryServerInterceptor {
+	auth := core.NewTokenAuth(tokens)
+
+	return func(
+		ctx context.Context,
+		req any,
+		info *grpc.UnaryServerInfo,
+		handler grpc.UnaryHandler,
+	) (any, error) {
+		if !auth.Enabled() || info.FullMethod == healthCheckMethod {
+			return handler(ctx, req)
+		}
+
+		md, ok := metadata.FromIncomingContext(ctx)
+		if !ok {
+			return nil, status.Error(codes.Unauthenticated, "missing or invalid bearer token")
+		}
+		values := md.Get("authorization")
+		if len(values) != 1 || !auth.ValidAuthorization(values[0]) {
+			return nil, status.Error(codes.Unauthenticated, "missing or invalid bearer token")
+		}
+
+		return handler(ctx, req)
+	}
 }
 
 // RunGRPCServer run gorush grpc server
@@ -129,8 +192,8 @@ func RunGRPCServer(ctx context.Context, cfg *config.ConfYaml) error {
 	}
 
 	recoveryOpt := grpc_recovery.WithRecoveryHandlerContext(
-		func(ctx context.Context, p interface{}) error {
-			fmt.Printf("[PANIC] %s\n%s", p, string(debug.Stack()))
+		func(ctx context.Context, p any) error {
+			log.Printf("[PANIC] %s\n%s", p, string(debug.Stack()))
 			return status.Error(codes.Internal, "system has been broken")
 		},
 	)
@@ -138,6 +201,15 @@ func RunGRPCServer(ctx context.Context, cfg *config.ConfYaml) error {
 	unaryInterceptors := []grpc.UnaryServerInterceptor{
 		grpc_prometheus.UnaryServerInterceptor,
 		grpc_recovery.UnaryServerInterceptor(recoveryOpt),
+		authUnaryInterceptor(cfg.API.Auth.Tokens),
+	}
+
+	if !core.NewTokenAuth(cfg.API.Auth.Tokens).Enabled() {
+		logx.LogAccess.Warn(
+			"gRPC API authentication is disabled: anyone who can reach this server " +
+				"can send push notifications. Set api.auth.tokens (GORUSH_API_AUTH_TOKENS) " +
+				"to require a bearer token.",
+		)
 	}
 
 	var s *grpc.Server
@@ -174,7 +246,8 @@ func RunGRPCServer(ctx context.Context, cfg *config.ConfYaml) error {
 	// Register reflection service on gRPC server.
 	reflection.Register(s)
 
-	lis, err := net.Listen("tcp", ":"+cfg.GRPC.Port)
+	lc := &net.ListenConfig{}
+	lis, err := lc.Listen(context.Background(), "tcp", ":"+cfg.GRPC.Port)
 	if err != nil {
 		logx.LogError.Fatalln(err)
 		return err

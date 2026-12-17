@@ -1,5 +1,4 @@
 //go:build !lambda
-// +build !lambda
 
 package router
 
@@ -11,15 +10,21 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jaraxasoftware/gorush/config"
-	"github.com/jaraxasoftware/gorush/logx"
+	"github.com/appleboy/gorush/config"
+	"github.com/appleboy/gorush/core"
+	"github.com/appleboy/gorush/logx"
 
 	"github.com/golang-queue/queue"
 	"golang.org/x/sync/errgroup"
 )
 
 // RunHTTPServer provide run http or https protocol.
-func RunHTTPServer(ctx context.Context, cfg *config.ConfYaml, q *queue.Queue, s ...*http.Server) (err error) {
+func RunHTTPServer(
+	ctx context.Context,
+	cfg *config.ConfYaml,
+	q *queue.Queue,
+	s ...*http.Server,
+) (err error) {
 	var server *http.Server
 
 	if !cfg.Core.Enabled {
@@ -28,7 +33,7 @@ func RunHTTPServer(ctx context.Context, cfg *config.ConfYaml, q *queue.Queue, s 
 	}
 
 	if len(s) == 0 {
-		//nolint:gosec
+		//nolint:gosec // server timeouts are handled by the reverse proxy in production
 		server = &http.Server{
 			Addr:    cfg.Core.Address + ":" + cfg.Core.Port,
 			Handler: routerEngine(cfg, q),
@@ -37,13 +42,20 @@ func RunHTTPServer(ctx context.Context, cfg *config.ConfYaml, q *queue.Queue, s 
 		server = s[0]
 	}
 
+	if !core.NewTokenAuth(cfg.API.Auth.Tokens).Enabled() {
+		logx.LogAccess.Warn(
+			"HTTP API authentication is disabled: anyone who can reach this server " +
+				"can send push notifications and read stats/config. Set api.auth.tokens " +
+				"(GORUSH_API_AUTH_TOKENS) to require a bearer token.",
+		)
+	}
+
 	logx.LogAccess.Info("HTTPD server is running on " + cfg.Core.Port + " port.")
 	if cfg.Core.AutoTLS.Enabled {
 		return startServer(ctx, autoTLSServer(cfg, q), cfg)
 	} else if cfg.Core.SSL {
-		//nolint
 		config := &tls.Config{
-			MinVersion: tls.VersionTLS10,
+			MinVersion: tls.VersionTLS12,
 		}
 
 		if config.NextProtos == nil {
@@ -51,7 +63,7 @@ func RunHTTPServer(ctx context.Context, cfg *config.ConfYaml, q *queue.Queue, s 
 		}
 
 		config.Certificates = make([]tls.Certificate, 1)
-		//nolint:gocritic
+		//nolint:gocritic // ifElseChain is intentional for clarity of TLS cert loading options
 		if cfg.Core.CertPath != "" && cfg.Core.KeyPath != "" {
 			config.Certificates[0], err = tls.LoadX509KeyPair(cfg.Core.CertPath, cfg.Core.KeyPath)
 			if err != nil {

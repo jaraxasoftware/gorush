@@ -1,16 +1,19 @@
 package leveldb
 
 import (
-	"fmt"
 	"os"
 	"strconv"
 	"sync"
 
+	"github.com/appleboy/gorush/core"
+
 	"github.com/syndtr/goleveldb/leveldb"
 )
 
+var _ core.Storage = (*Storage)(nil)
+
 func (s *Storage) setLevelDB(key string, count int64) {
-	value := fmt.Sprintf("%d", count)
+	value := strconv.FormatInt(count, 10)
 	_ = s.db.Put([]byte(key), []byte(value), nil)
 }
 
@@ -20,7 +23,7 @@ func (s *Storage) getLevelDB(key string) int64 {
 	return count
 }
 
-// New func implements the storage interface for gorush (https://github.com/jaraxasoftware/gorush)
+// New func implements the storage interface for gorush (https://github.com/appleboy/gorush)
 func New(dbPath string) *Storage {
 	return &Storage{
 		dbPath: dbPath,

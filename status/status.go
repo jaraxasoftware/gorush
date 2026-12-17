@@ -3,15 +3,15 @@ package status
 import (
 	"errors"
 
-	"github.com/jaraxasoftware/gorush/config"
-	"github.com/jaraxasoftware/gorush/core"
-	"github.com/jaraxasoftware/gorush/logx"
-	"github.com/jaraxasoftware/gorush/storage/badger"
-	"github.com/jaraxasoftware/gorush/storage/boltdb"
-	"github.com/jaraxasoftware/gorush/storage/buntdb"
-	"github.com/jaraxasoftware/gorush/storage/leveldb"
-	"github.com/jaraxasoftware/gorush/storage/memory"
-	"github.com/jaraxasoftware/gorush/storage/redis"
+	"github.com/appleboy/gorush/config"
+	"github.com/appleboy/gorush/core"
+	"github.com/appleboy/gorush/logx"
+	"github.com/appleboy/gorush/storage/badger"
+	"github.com/appleboy/gorush/storage/boltdb"
+	"github.com/appleboy/gorush/storage/buntdb"
+	"github.com/appleboy/gorush/storage/leveldb"
+	"github.com/appleboy/gorush/storage/memory"
+	"github.com/appleboy/gorush/storage/redis"
 
 	"github.com/thoas/stats"
 )
@@ -25,10 +25,10 @@ var StatStorage *StateStorage
 // App is status structure
 type App struct {
 	Version        string        `json:"version"`
-	BusyWorkers    int           `json:"busy_workers"`
-	SuccessTasks   int           `json:"success_tasks"`
-	FailureTasks   int           `json:"failure_tasks"`
-	SubmittedTasks int           `json:"submitted_tasks"`
+	BusyWorkers    int64         `json:"busy_workers"`
+	SuccessTasks   uint64        `json:"success_tasks"`
+	FailureTasks   uint64        `json:"failure_tasks"`
+	SubmittedTasks uint64        `json:"submitted_tasks"`
 	TotalCount     int64         `json:"total_count"`
 	Ios            IosStatus     `json:"ios"`
 	Android        AndroidStatus `json:"android"`
@@ -48,7 +48,7 @@ type IosStatus struct {
 	PushError   int64 `json:"push_error"`
 }
 
-// WebStatus is web structure
+// WebStatus is web push structure
 type WebStatus struct {
 	PushSuccess int64 `json:"push_success"`
 	PushError   int64 `json:"push_error"`
@@ -65,13 +65,13 @@ func InitAppStatus(conf *config.ConfYaml) error {
 	logx.LogAccess.Info("Init App Status Engine as ", conf.Stat.Engine)
 
 	var store core.Storage
-	//nolint:goconst
 	switch conf.Stat.Engine {
 	case "memory":
 		store = memory.New()
 	case "redis":
 		store = redis.New(
 			conf.Stat.Redis.Addr,
+			conf.Stat.Redis.Username,
 			conf.Stat.Redis.Password,
 			conf.Stat.Redis.DB,
 			conf.Stat.Redis.Cluster,

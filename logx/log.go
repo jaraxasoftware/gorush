@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/jaraxasoftware/gorush/core"
+	"github.com/appleboy/gorush/core"
 
 	"github.com/mattn/go-isatty"
 	"github.com/sirupsen/logrus"
@@ -34,7 +34,7 @@ type LogPushEntry struct {
 
 var isTerm bool
 
-// nolint
+//nolint:gochecknoinits // init is used to detect terminal for log formatting
 func init() {
 	isTerm = isatty.IsTerminal(os.Stdout.Fd())
 }

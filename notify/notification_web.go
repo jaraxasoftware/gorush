@@ -5,33 +5,36 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/jaraxasoftware/gorush/config"
-	"github.com/jaraxasoftware/gorush/core"
-	"github.com/jaraxasoftware/gorush/logx"
-	"github.com/jaraxasoftware/gorush/status"
-	"github.com/jaraxasoftware/gorush/web"
+	"github.com/appleboy/gorush/config"
+	"github.com/appleboy/gorush/core"
+	"github.com/appleboy/gorush/logx"
+	"github.com/appleboy/gorush/status"
+	"github.com/appleboy/gorush/web"
 )
 
-// InitWebClient use for initialize APNs Client.
-func InitWebClient(ctx context.Context, cfg *config.ConfYaml) (*web.Client, error) {
-	if cfg.Web.Enabled {
-		if cfg.Web.VAPIDPrivateKey == "" ||
-			cfg.Web.VAPIDPublicKey == "" {
-			return nil, errors.New("missing web VAPID data")
-		}
+// InitWebClient initializes the Web Push client (fork-specific).
+func InitWebClient(cfg *config.ConfYaml) (*web.Client, error) {
+	if cfg.Web.VAPIDPrivateKey == "" || cfg.Web.VAPIDPublicKey == "" {
+		return nil, errors.New("missing web VAPID data")
 	}
 
-	if WebClient != nil {
-		return WebClient, nil
+	webClientMu.Lock()
+	defer webClientMu.Unlock()
+
+	if WebClient == nil {
+		WebClient = web.NewClient(
+			cfg.Web.VAPIDPrivateKey,
+			cfg.Web.VAPIDPublicKey,
+			cfg.Web.Subscriber,
+		)
 	}
 
-	WebClient = web.NewClient(cfg.Web.VAPIDPrivateKey, cfg.Web.VAPIDPublicKey)
 	return WebClient, nil
 }
 
 func getWebNotification(req *PushNotification, subscription *Subscription) *web.Notification {
-	notification := &web.Notification{
-		Payload: (*map[string]interface{})(&req.Data),
+	return &web.Notification{
+		Payload: (*map[string]any)(&req.Data),
 		Subscription: &web.Subscription{
 			Endpoint: subscription.Endpoint,
 			Key:      subscription.Key,
@@ -39,67 +42,68 @@ func getWebNotification(req *PushNotification, subscription *Subscription) *web.
 		},
 		TimeToLive: req.TimeToLive,
 	}
-	return notification
 }
 
-// PushToWeb provide send notification to Web server.
-func PushToWeb(ctx context.Context, req *PushNotification, cfg *config.ConfYaml) (resp *ResponsePush, err error) {
+// PushToWeb sends a notification to every Web Push subscription of the request.
+//
+// The error reported for a subscription the push service rejected is the bare
+// HTTP status code ("410", "404"...): API clients rely on it to drop expired
+// subscriptions.
+func PushToWeb(
+	ctx context.Context,
+	req *PushNotification,
+	cfg *config.ConfYaml,
+) (resp *ResponsePush, err error) {
 	logx.LogAccess.Debug("Start push notification for Web")
 
-	var retryCount = 0
-	var maxRetry = cfg.Web.MaxRetry
-
+	maxRetry := cfg.Web.MaxRetry
 	if req.Retry > 0 && req.Retry < maxRetry {
 		maxRetry = req.Retry
 	}
 
-	// check message
-	err = CheckMessage(req)
-
-	if err != nil {
+	if err = CheckMessage(req); err != nil {
 		logx.LogError.Error("request error: " + err.Error())
 		return nil, err
 	}
 
-Retry:
+	client, err := InitWebClient(cfg)
+	if err != nil {
+		logx.LogError.Error("web push client error: " + err.Error())
+		return nil, err
+	}
 
-	successCount := 0
-	failureCount := 0
-	resp = &ResponsePush{}
+	// Work on a copy: the request must keep its original subscriptions.
+	pending := req.Subscriptions
 
-	var newSubscriptions []Subscription
+	for attempt := 0; ; attempt++ {
+		resp = &ResponsePush{}
+		var failed []Subscription
 
-	for _, subscription := range req.Subscriptions {
-		notification := getWebNotification(req, &subscription)
-		response, err := WebClient.Push(notification)
+		for i := range pending {
+			subscription := pending[i]
 
-		if err != nil {
-			if response != nil {
-				var errorText = response.Body
-
-				errorText = strconv.Itoa(response.StatusCode)
-				err = errors.New(errorText)
+			response, pushErr := client.Push(ctx, getWebNotification(req, &subscription))
+			if pushErr == nil {
+				logPush(cfg, core.SucceededPush, subscription.Endpoint, req, nil)
+				continue
 			}
-			failureCount++
-			errLog := logPush(cfg, core.FailedPush, subscription.Endpoint, req, err)
+
+			if response != nil {
+				pushErr = errors.New(strconv.Itoa(response.StatusCode))
+			}
+			errLog := logPush(cfg, core.FailedPush, subscription.Endpoint, req, pushErr)
 			resp.Logs = append(resp.Logs, errLog)
-			newSubscriptions = append(newSubscriptions, subscription)
-		} else {
-			successCount++
-			logPush(cfg, core.SucceededPush, subscription.Endpoint, req, nil)
+			failed = append(failed, subscription)
 		}
+
+		status.StatStorage.AddWebSuccess(int64(len(pending) - len(failed)))
+		status.StatStorage.AddWebError(int64(len(failed)))
+
+		if len(failed) == 0 || attempt >= maxRetry {
+			return resp, nil
+		}
+
+		// resend only the failed subscriptions
+		pending = failed
 	}
-
-	status.StatStorage.AddWebSuccess(int64(successCount))
-	status.StatStorage.AddWebError(int64(failureCount))
-
-	if len(newSubscriptions) > 0 && retryCount < maxRetry {
-		retryCount++
-
-		// resend fail token
-		req.Subscriptions = newSubscriptions
-		goto Retry
-	}
-
-	return resp, nil
 }

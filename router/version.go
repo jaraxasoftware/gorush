@@ -2,7 +2,9 @@ package router
 
 import (
 	"fmt"
+	"os"
 	"runtime"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -33,12 +35,15 @@ func PrintGoRushVersion() {
 		commit = commit[:7]
 	}
 
-	fmt.Printf(`GoRush %s, Commit: %s, Compiler: %s %s, Copyright (C) 2023 Bo-Yi Wu, Inc.`,
+	fmt.Fprintf(
+		os.Stdout,
+		"GoRush %s, Commit: %s, Compiler: %s %s, Copyright (C) %d Bo-Yi Wu, Inc.\n",
 		version,
 		commit,
 		runtime.Compiler,
-		runtime.Version())
-	fmt.Println()
+		runtime.Version(),
+		time.Now().Year(),
+	)
 }
 
 // VersionMiddleware : add version on header.

@@ -7,12 +7,17 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/appleboy/gorush/core"
+
 	"github.com/redis/go-redis/v9"
 )
 
-// New func implements the storage interface for gorush (https://github.com/jaraxasoftware/gorush)
+var _ core.Storage = (*Storage)(nil)
+
+// New func implements the storage interface for gorush (https://github.com/appleboy/gorush)
 func New(
 	addr string,
+	username string,
 	password string,
 	db int,
 	isCluster bool,
@@ -20,6 +25,7 @@ func New(
 	return &Storage{
 		ctx:       context.Background(),
 		addr:      addr,
+		username:  username,
 		password:  password,
 		db:        db,
 		isCluster: isCluster,
@@ -31,6 +37,7 @@ type Storage struct {
 	ctx       context.Context
 	client    redis.Cmdable
 	addr      string
+	username  string
 	password  string
 	db        int
 	isCluster bool
@@ -55,6 +62,7 @@ func (s *Storage) Init() error {
 	if s.isCluster {
 		s.client = redis.NewClusterClient(&redis.ClusterOptions{
 			Addrs:    strings.Split(s.addr, ","),
+			Username: s.username,
 			Password: s.password,
 		})
 	} else {
@@ -65,11 +73,7 @@ func (s *Storage) Init() error {
 		})
 	}
 
-	if err := s.client.Ping(s.ctx).Err(); err != nil {
-		return err
-	}
-
-	return nil
+	return s.client.Ping(s.ctx).Err()
 }
 
 // Close the storage connection

@@ -1,4 +1,4 @@
-FROM plugins/base:linux-amd64
+FROM alpine:3.22
 
 LABEL org.label-schema.version=latest
 LABEL org.label-schema.vcs-url="https://github.com/jaraxasoftware/gorush.git"
@@ -7,8 +7,10 @@ LABEL org.label-schema.vendor="jaraxa Software"
 LABEL org.label-schema.schema-version="1.0"
 LABEL org.opencontainers.image.source https://github.com/jaraxasoftware/gorush
 
-RUN addgroup -g 1000 -S gorush && \
-    adduser -u 1000 -g 1000 -S -H gorush
+RUN apk upgrade --no-cache && \
+    apk add --no-cache ca-certificates mailcap && \
+    addgroup -g 1000 -S gorush && \
+    adduser -u 1000 -G gorush -S -H gorush
 
 COPY --chown=1000:1000 release/linux/amd64/gorush /bin/
 

@@ -3,12 +3,13 @@ package notify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 
-	"github.com/jaraxasoftware/gorush/config"
-	"github.com/jaraxasoftware/gorush/core"
-	"github.com/jaraxasoftware/gorush/logx"
-	"github.com/jaraxasoftware/gorush/status"
+	"github.com/appleboy/gorush/config"
+	"github.com/appleboy/gorush/core"
+	"github.com/appleboy/gorush/logx"
+	"github.com/appleboy/gorush/status"
 
 	c "github.com/appleboy/go-hms-push/push/config"
 	client "github.com/appleboy/go-hms-push/push/core"
@@ -63,89 +64,87 @@ func InitHMSClient(cfg *config.ConfYaml, appSecret, appID string) (*client.HMSCl
 	return HMSClient, nil
 }
 
+// setHuaweiMessageTarget sets the target (tokens, topic, condition) on the message.
+func setHuaweiMessageTarget(msg *model.Message, req *PushNotification) {
+	if len(req.Tokens) > 0 {
+		msg.Token = req.Tokens
+	}
+	if len(req.Topic) > 0 {
+		msg.Topic = req.Topic
+	}
+	if len(req.Condition) > 0 {
+		msg.Condition = req.Condition
+	}
+}
+
+// setHuaweiAndroidConfig sets Android-specific configuration on the message.
+func setHuaweiAndroidConfig(android *model.AndroidConfig, req *PushNotification) {
+	if req.Priority == HIGH {
+		android.Urgency = "HIGH"
+	}
+	android.CollapseKey = req.HuaweiCollapseKey
+	if len(req.Category) > 0 {
+		android.Category = req.Category
+	}
+	if len(req.HuaweiTTL) > 0 {
+		android.TTL = req.HuaweiTTL
+	}
+	if len(req.BiTag) > 0 {
+		android.BiTag = req.BiTag
+	}
+	android.FastAppTarget = req.FastAppTarget
+}
+
+// setHuaweiNotificationContent sets the notification content fields.
+func setHuaweiNotificationContent(android *model.AndroidConfig, req *PushNotification) {
+	ensureNotification := func() {
+		if android.Notification == nil {
+			android.Notification = model.GetDefaultAndroidNotification()
+		}
+	}
+
+	if len(req.Message) > 0 {
+		ensureNotification()
+		android.Notification.Body = req.Message
+	}
+	if len(req.Title) > 0 {
+		ensureNotification()
+		android.Notification.Title = req.Title
+	}
+	if len(req.Image) > 0 {
+		ensureNotification()
+		android.Notification.Image = req.Image
+	}
+	if v, ok := req.Sound.(string); ok && len(v) > 0 {
+		ensureNotification()
+		android.Notification.Sound = v
+	} else if android.Notification != nil {
+		android.Notification.DefaultSound = true
+	}
+}
+
 // GetHuaweiNotification use for define HMS notification.
 // HTTP Connection Server Reference for HMS
 // https://developer.huawei.com/consumer/en/doc/development/HMS-References/push-sendapi
 func GetHuaweiNotification(req *PushNotification) (*model.MessageRequest, error) {
 	msgRequest := model.NewNotificationMsgRequest()
-
 	msgRequest.Message.Android = model.GetDefaultAndroid()
 
-	if len(req.Tokens) > 0 {
-		msgRequest.Message.Token = req.Tokens
-	}
+	setHuaweiMessageTarget(msgRequest.Message, req)
+	setHuaweiAndroidConfig(msgRequest.Message.Android, req)
 
-	if len(req.Topic) > 0 {
-		msgRequest.Message.Topic = req.Topic
-	}
-
-	if len(req.Condition) > 0 {
-		msgRequest.Message.Condition = req.Condition
-	}
-
-	if req.Priority == HIGH {
-		msgRequest.Message.Android.Urgency = "HIGH"
-	}
-
-	// if req.HuaweiCollapseKey != nil {
-	msgRequest.Message.Android.CollapseKey = req.HuaweiCollapseKey
-	//}
-
-	if len(req.Category) > 0 {
-		msgRequest.Message.Android.Category = req.Category
-	}
-
-	if len(req.HuaweiTTL) > 0 {
-		msgRequest.Message.Android.TTL = req.HuaweiTTL
-	}
-
-	if len(req.BiTag) > 0 {
-		msgRequest.Message.Android.BiTag = req.BiTag
-	}
-
-	msgRequest.Message.Android.FastAppTarget = req.FastAppTarget
-
-	// Add data fields
 	if len(req.HuaweiData) > 0 {
 		msgRequest.Message.Data = req.HuaweiData
 	}
 
-	// Notification Message
 	if req.HuaweiNotification != nil {
 		msgRequest.Message.Android.Notification = req.HuaweiNotification
-
 		if msgRequest.Message.Android.Notification.ClickAction == nil {
 			msgRequest.Message.Android.Notification.ClickAction = model.GetDefaultClickAction()
 		}
 	}
 
-	setDefaultAndroidNotification := func() {
-		if msgRequest.Message.Android.Notification == nil {
-			msgRequest.Message.Android.Notification = model.GetDefaultAndroidNotification()
-		}
-	}
-
-	if len(req.Message) > 0 {
-		setDefaultAndroidNotification()
-		msgRequest.Message.Android.Notification.Body = req.Message
-	}
-
-	if len(req.Title) > 0 {
-		setDefaultAndroidNotification()
-		msgRequest.Message.Android.Notification.Title = req.Title
-	}
-
-	if len(req.Image) > 0 {
-		setDefaultAndroidNotification()
-		msgRequest.Message.Android.Notification.Image = req.Image
-	}
-
-	if v, ok := req.Sound.(string); ok && len(v) > 0 {
-		setDefaultAndroidNotification()
-		msgRequest.Message.Android.Notification.Sound = v
-	} else if msgRequest.Message.Android.Notification != nil {
-		msgRequest.Message.Android.Notification.DefaultSound = true
-	}
+	setHuaweiNotificationContent(msgRequest.Message.Android, req)
 
 	b, err := json.Marshal(msgRequest)
 	if err != nil {
@@ -158,7 +157,11 @@ func GetHuaweiNotification(req *PushNotification) (*model.MessageRequest, error)
 }
 
 // PushToHuawei provide send notification to Android server.
-func PushToHuawei(ctx context.Context, req *PushNotification, cfg *config.ConfYaml) (resp *ResponsePush, err error) {
+func PushToHuawei(
+	ctx context.Context,
+	req *PushNotification,
+	cfg *config.ConfYaml,
+) (resp *ResponsePush, err error) {
 	logx.LogAccess.Debug("Start push notification for Huawei")
 
 	var (
@@ -194,9 +197,8 @@ Retry:
 
 	res, err := client.SendMessage(ctx, notification)
 	if err != nil {
-		// Send Message error
-		errLog := logPush(cfg, core.FailedPush, req.Topic, req, err)
-		resp.Logs = append(resp.Logs, errLog)
+		// Send Message error: record one entry per target, same as business errors.
+		appendHuaweiFailureLogs(cfg, req, resp, err)
 		logx.LogError.Error("HMS server send message error: " + err.Error())
 		return resp, err
 	}
@@ -218,5 +220,43 @@ Retry:
 		goto Retry
 	}
 
+	// HMS returns one business result for the whole request (not per token).
+	// Mirror FCM/APNs by recording failed-push logs so feedback_hook_url can fire.
+	if isError {
+		appendHuaweiFailureLogs(cfg, req, resp, huaweiResponseError(res))
+	}
+
 	return resp, nil
+}
+
+// huaweiResponseError converts an HMS business result into an error.
+func huaweiResponseError(res *model.MessageResponse) error {
+	if res == nil {
+		return errors.New("empty HMS response")
+	}
+	return fmt.Errorf("%s-%s", res.Code, res.Msg)
+}
+
+// appendHuaweiFailureLogs records failed-push entries for feedback_hook_url.
+// Huawei Push Send API does not support exact results for each token, so every
+// target in the request is marked failed with the same error.
+func appendHuaweiFailureLogs(
+	cfg *config.ConfYaml,
+	req *PushNotification,
+	resp *ResponsePush,
+	hmsErr error,
+) {
+	if resp == nil || req == nil {
+		return
+	}
+
+	targets := req.Tokens
+	if len(targets) == 0 {
+		targets = []string{req.Topic}
+	}
+
+	for _, token := range targets {
+		errLog := logPush(cfg, core.FailedPush, token, req, hmsErr)
+		resp.Logs = append(resp.Logs, errLog)
+	}
 }

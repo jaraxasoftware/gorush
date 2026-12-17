@@ -2,13 +2,13 @@
 //
 // Details about the gorush project are found in github page:
 //
-//	https://github.com/jaraxasoftware/gorush
+//	https://github.com/appleboy/gorush
 //
 // The pre-compiled binaries can be downloaded from release page.
 //
 // Send Android notification
 //
-//	$ gorush -android -m="your message" -k="API Key" -t="Device token"
+//	$ gorush -android -m="your message" --fcm-key="FCM Key Path" -t="Device token"
 //
 // Send iOS notification
 //

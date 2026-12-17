@@ -1,16 +1,19 @@
 package buntdb
 
 import (
-	"fmt"
 	"log"
 	"os"
 	"strconv"
 	"sync"
 
+	"github.com/appleboy/gorush/core"
+
 	"github.com/tidwall/buntdb"
 )
 
-// New func implements the storage interface for gorush (https://github.com/jaraxasoftware/gorush)
+var _ core.Storage = (*Storage)(nil)
+
+// New func implements the storage interface for gorush (https://github.com/appleboy/gorush)
 func New(dbPath string) *Storage {
 	return &Storage{
 		dbPath: dbPath,
@@ -63,7 +66,7 @@ func (s *Storage) Close() error {
 
 func (s *Storage) setBuntDB(key string, count int64) {
 	err := s.db.Update(func(tx *buntdb.Tx) error {
-		if _, _, err := tx.Set(key, fmt.Sprintf("%d", count), nil); err != nil {
+		if _, _, err := tx.Set(key, strconv.FormatInt(count, 10), nil); err != nil {
 			return err
 		}
 		return nil
